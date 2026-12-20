@@ -6,6 +6,11 @@ import { pgPoolAdapter } from "../auth/pg-store";
 import { AuthService } from "../auth/auth.service";
 import { AppointmentsController } from "./appointments.controller";
 import { ClinicError, ClinicService } from "./clinic.service";
+import { ConsultationService } from "./consultation.service";
+import { DiagnosticsController } from "./diagnostics.controller";
+import { DiagnosticsService } from "./diagnostics.service";
+import { EncountersController } from "./encounters.controller";
+import { PrescriptionsController } from "./prescriptions.controller";
 import { QUEUE_EVENTS, QueueEvents } from "./queue-events";
 import { QueueGateway } from "./queue.gateway";
 import { QueuesController } from "./queues.controller";
@@ -50,6 +55,9 @@ function unavailableStore(): ClinicStore {
     PractitionersController,
     AppointmentsController,
     QueuesController,
+    EncountersController,
+    PrescriptionsController,
+    DiagnosticsController,
   ],
   providers: [
     {
@@ -76,6 +84,17 @@ function unavailableStore(): ClinicStore {
       useFactory: (auth: AuthService, store: ClinicStore, events: QueueEvents) =>
         new QueueGateway(auth, store, events),
       inject: [AuthService, CLINIC_STORE, QUEUE_EVENTS],
+    },
+    {
+      provide: ConsultationService,
+      useFactory: (store: ClinicStore, events: QueueEvents) =>
+        new ConsultationService(store, events),
+      inject: [CLINIC_STORE, QUEUE_EVENTS],
+    },
+    {
+      provide: DiagnosticsService,
+      useFactory: (store: ClinicStore) => new DiagnosticsService(store),
+      inject: [CLINIC_STORE],
     },
     {
       provide: ClinicService,

@@ -282,6 +282,223 @@ export interface FacilityRef {
   name: string;
   timezone: string;
   status: string;
+  addressLine?: string | null;
+  city?: string | null;
+  phone?: string | null;
+}
+
+/* Phase 6: consultation, prescription, diagnostics ---------------- */
+
+export type EncounterStatus = "in_progress" | "completed" | "cancelled";
+
+export interface EncounterRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  patientId: string;
+  practitionerId: string;
+  appointmentId: string | null;
+  queueEntryId: string | null;
+  status: EncounterStatus;
+  chiefComplaint: string | null;
+  startedAt: Date;
+  completedAt: Date | null;
+  cancelledAt: Date | null;
+  cancelReason: string | null;
+  createdByUserId: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ObservationRecord {
+  id: string;
+  organizationId: string;
+  encounterId: string;
+  patientId: string;
+  setId: string;
+  code: string;
+  display: string;
+  valueNumber: number | null;
+  valueText: string | null;
+  unit: string | null;
+  recordedByUserId: string | null;
+  recordedAt: Date;
+}
+
+export interface ClinicalNoteContentRecord {
+  chiefComplaint?: string | null;
+  symptoms?: string | null;
+  historyOfPresentIllness?: string | null;
+  examination?: string | null;
+  assessment?: string | null;
+  carePlan?: string | null;
+  followUpAdvice?: string | null;
+  followUpDate?: string | null;
+}
+
+export interface ClinicalNoteRecord {
+  id: string;
+  organizationId: string;
+  encounterId: string;
+  patientId: string;
+  authorUserId: string | null;
+  status: "draft" | "final" | "superseded";
+  content: ClinicalNoteContentRecord;
+  noteVersion: number;
+  supersedesId: string | null;
+  amendmentReason: string | null;
+  signedAt: Date | null;
+  signedByUserId: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface PrescriptionRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  encounterId: string | null;
+  patientId: string;
+  practitionerId: string;
+  status: "draft" | "signed" | "amended" | "cancelled";
+  prescriptionNumber: string | null;
+  prescriptionVersion: number;
+  supersedesId: string | null;
+  amendmentReason: string | null;
+  advice: string | null;
+  followUpDate: string | null;
+  allergyWarningConfirmed: boolean;
+  signedAt: Date | null;
+  signedByUserId: string | null;
+  createdByUserId: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface PrescriptionItemRecord {
+  id: string;
+  organizationId: string;
+  prescriptionId: string;
+  medicineName: string;
+  genericName: string | null;
+  strength: string | null;
+  dosageForm: string | null;
+  dose: string;
+  route: string;
+  frequencyCode: string;
+  frequencyText: string | null;
+  durationDays: number | null;
+  quantity: number | null;
+  foodTiming: string;
+  instructions: string | null;
+  sortOrder: number;
+}
+
+export interface DiagnosticCatalogRecord {
+  id: string;
+  organizationId: string;
+  code: string;
+  name: string;
+  category: string | null;
+  specimenType: string | null;
+  priceMinor: number;
+  currency: string;
+  referenceRange: string | null;
+  turnaroundHours: number | null;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type DiagnosticStatus =
+  "ordered" | "collected" | "processing" | "completed" | "reviewed" | "cancelled";
+
+export interface DiagnosticOrderRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  patientId: string;
+  encounterId: string | null;
+  practitionerId: string | null;
+  orderedByUserId: string | null;
+  status: DiagnosticStatus;
+  priority: string;
+  /** Restricted: only clinical/diagnostics readers receive it. */
+  clinicalIndication: string | null;
+  cancelReason: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface DiagnosticOrderItemRecord {
+  id: string;
+  organizationId: string;
+  orderId: string;
+  catalogItemId: string;
+  status: DiagnosticStatus;
+  priceMinor: number;
+  currency: string;
+  specimenId: string | null;
+  collectedByUserId: string | null;
+  collectedAt: Date | null;
+  processingAt: Date | null;
+  completedAt: Date | null;
+  cancelReason: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface DiagnosticResultRecord {
+  id: string;
+  organizationId: string;
+  orderItemId: string;
+  patientId: string;
+  resultStatus: "entered" | "authorized" | "amended" | "superseded";
+  value: string;
+  numericValue: number | null;
+  unit: string | null;
+  referenceRange: string | null;
+  flag: "normal" | "high" | "low" | "critical";
+  interpretation: string | null;
+  enteredByUserId: string | null;
+  enteredAt: Date | null;
+  authorizedByUserId: string | null;
+  authorizedAt: Date | null;
+  supersedesId: string | null;
+  amendmentReason: string | null;
+  resultVersion: number;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NotificationRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string | null;
+  recipientUserId: string | null;
+  patientId: string | null;
+  channel: string;
+  status: string;
+  templateCode: string;
+  title: string;
+  body: string;
+  payload: Record<string, unknown>;
+  scheduledAt: Date | null;
+  dedupeKey: string | null;
+  createdAt: Date;
+}
+
+export interface OrganizationRef {
+  id: string;
+  name: string;
+  timezone: string;
+  defaultCurrency: string;
 }
 
 export class ClinicStoreConflict extends Error {
@@ -517,6 +734,164 @@ export interface ClinicStore {
   listReminders(organizationId: string, appointmentId: string): Promise<ReminderRecord[]>;
   /** Cancel still-scheduled reminders; returns how many. */
   cancelScheduledReminders(organizationId: string, appointmentId: string): Promise<number>;
+
+  /* Consultation (Phase 6) */
+  findOrganization(organizationId: string): Promise<OrganizationRef | null>;
+  /** Insert; a second active encounter for the appointment conflicts. */
+  createEncounter(encounter: EncounterRecord): Promise<void>;
+  findEncounter(organizationId: string, encounterId: string): Promise<EncounterRecord | null>;
+  findActiveEncounterForAppointment(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<EncounterRecord | null>;
+  listEncounters(input: {
+    organizationId: string;
+    patientId?: string;
+    practitionerId?: string;
+    facilityId?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<EncounterRecord[]>;
+  updateEncounter(
+    organizationId: string,
+    encounterId: string,
+    patch: Partial<EncounterRecord>,
+  ): Promise<EncounterRecord | null>;
+
+  createObservations(observations: ObservationRecord[]): Promise<void>;
+  listObservations(organizationId: string, encounterId: string): Promise<ObservationRecord[]>;
+
+  createClinicalNote(note: ClinicalNoteRecord): Promise<void>;
+  findClinicalNote(organizationId: string, noteId: string): Promise<ClinicalNoteRecord | null>;
+  /** Latest note for the encounter (draft if present, else final). */
+  findCurrentNote(organizationId: string, encounterId: string): Promise<ClinicalNoteRecord | null>;
+  listClinicalNotes(organizationId: string, encounterId: string): Promise<ClinicalNoteRecord[]>;
+  /** Optimistic draft update; null on version mismatch / not draft. */
+  updateClinicalNoteDraft(
+    organizationId: string,
+    noteId: string,
+    expectedVersion: number,
+    content: ClinicalNoteContentRecord,
+  ): Promise<ClinicalNoteRecord | null>;
+  updateClinicalNote(
+    organizationId: string,
+    noteId: string,
+    patch: Partial<ClinicalNoteRecord>,
+  ): Promise<ClinicalNoteRecord | null>;
+
+  /* Prescriptions (Phase 6) */
+  allocatePrescriptionNumberValue(organizationId: string): Promise<number>;
+  createPrescription(
+    prescription: PrescriptionRecord,
+    items: PrescriptionItemRecord[],
+  ): Promise<void>;
+  findPrescription(
+    organizationId: string,
+    prescriptionId: string,
+  ): Promise<PrescriptionRecord | null>;
+  listPrescriptions(input: {
+    organizationId: string;
+    patientId?: string;
+    encounterId?: string;
+    status?: string;
+  }): Promise<PrescriptionRecord[]>;
+  listPrescriptionItems(
+    organizationId: string,
+    prescriptionId: string,
+  ): Promise<PrescriptionItemRecord[]>;
+  /** Replace draft items + fields with optimistic version check. */
+  updatePrescriptionDraft(
+    organizationId: string,
+    prescriptionId: string,
+    expectedVersion: number,
+    patch: Partial<PrescriptionRecord>,
+    items: PrescriptionItemRecord[] | null,
+  ): Promise<PrescriptionRecord | null>;
+  updatePrescription(
+    organizationId: string,
+    prescriptionId: string,
+    patch: Partial<PrescriptionRecord>,
+  ): Promise<PrescriptionRecord | null>;
+  /** All versions sharing a prescription number, oldest first. */
+  listPrescriptionVersions(
+    organizationId: string,
+    prescriptionNumber: string,
+  ): Promise<PrescriptionRecord[]>;
+
+  /* Diagnostics (Phase 6) */
+  createDiagnosticCatalogItem(item: DiagnosticCatalogRecord): Promise<void>;
+  findDiagnosticCatalogItem(
+    organizationId: string,
+    catalogItemId: string,
+  ): Promise<DiagnosticCatalogRecord | null>;
+  listDiagnosticCatalogItems(input: {
+    organizationId: string;
+    query?: string;
+    status?: string;
+  }): Promise<DiagnosticCatalogRecord[]>;
+  updateDiagnosticCatalogItem(
+    organizationId: string,
+    catalogItemId: string,
+    patch: Partial<DiagnosticCatalogRecord>,
+  ): Promise<DiagnosticCatalogRecord | null>;
+
+  createDiagnosticOrder(
+    order: DiagnosticOrderRecord,
+    items: DiagnosticOrderItemRecord[],
+  ): Promise<void>;
+  findDiagnosticOrder(
+    organizationId: string,
+    orderId: string,
+  ): Promise<DiagnosticOrderRecord | null>;
+  listDiagnosticOrders(input: {
+    organizationId: string;
+    patientId?: string;
+    encounterId?: string;
+    facilityId?: string;
+    status?: string;
+  }): Promise<DiagnosticOrderRecord[]>;
+  updateDiagnosticOrder(
+    organizationId: string,
+    orderId: string,
+    patch: Partial<DiagnosticOrderRecord>,
+  ): Promise<DiagnosticOrderRecord | null>;
+  listDiagnosticOrderItems(
+    organizationId: string,
+    orderId: string,
+  ): Promise<DiagnosticOrderItemRecord[]>;
+  findDiagnosticOrderItem(
+    organizationId: string,
+    itemId: string,
+  ): Promise<DiagnosticOrderItemRecord | null>;
+  updateDiagnosticOrderItem(
+    organizationId: string,
+    itemId: string,
+    patch: Partial<DiagnosticOrderItemRecord>,
+  ): Promise<DiagnosticOrderItemRecord | null>;
+
+  createDiagnosticResult(result: DiagnosticResultRecord): Promise<void>;
+  findDiagnosticResult(
+    organizationId: string,
+    resultId: string,
+  ): Promise<DiagnosticResultRecord | null>;
+  /** Current (non-superseded) result for an order item, if any. */
+  findCurrentResultForItem(
+    organizationId: string,
+    orderItemId: string,
+  ): Promise<DiagnosticResultRecord | null>;
+  listDiagnosticResults(
+    organizationId: string,
+    orderItemId: string,
+  ): Promise<DiagnosticResultRecord[]>;
+  updateDiagnosticResult(
+    organizationId: string,
+    resultId: string,
+    patch: Partial<DiagnosticResultRecord>,
+  ): Promise<DiagnosticResultRecord | null>;
+
+  /** Generic notification row (critical results); sending is Phase 7. */
+  createNotification(notification: NotificationRecord): Promise<boolean>;
+  listNotifications(organizationId: string, templateCode?: string): Promise<NotificationRecord[]>;
 
   countBookedAppointments(input: {
     organizationId: string;

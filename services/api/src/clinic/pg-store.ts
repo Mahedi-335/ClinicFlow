@@ -26,6 +26,18 @@ import {
   type QueueRecord,
   type ReminderRecord,
   type RoomRef,
+  type ClinicalNoteContentRecord,
+  type ClinicalNoteRecord,
+  type DiagnosticCatalogRecord,
+  type DiagnosticOrderItemRecord,
+  type DiagnosticOrderRecord,
+  type DiagnosticResultRecord,
+  type EncounterRecord,
+  type NotificationRecord,
+  type ObservationRecord,
+  type OrganizationRef,
+  type PrescriptionItemRecord,
+  type PrescriptionRecord,
 } from "./store";
 
 type Row = Record<string, unknown>;
@@ -173,6 +185,229 @@ function mapReminder(row: Row): ReminderRecord {
   };
 }
 
+const tsOrNull = (row: Row, key: string): Date | null =>
+  row[key] === null || row[key] === undefined ? null : new Date(row[key] as string);
+
+function mapEncounter(row: Row): EncounterRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: str(row, "facility_id"),
+    patientId: str(row, "patient_id"),
+    practitionerId: str(row, "practitioner_id"),
+    appointmentId: strOrNull(row, "appointment_id"),
+    queueEntryId: strOrNull(row, "queue_entry_id"),
+    status: str(row, "status") as EncounterRecord["status"],
+    chiefComplaint: strOrNull(row, "chief_complaint"),
+    startedAt: new Date(row["started_at"] as string),
+    completedAt: tsOrNull(row, "completed_at"),
+    cancelledAt: tsOrNull(row, "cancelled_at"),
+    cancelReason: strOrNull(row, "cancel_reason"),
+    createdByUserId: strOrNull(row, "created_by_user_id"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapObservation(row: Row): ObservationRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    encounterId: str(row, "encounter_id"),
+    patientId: str(row, "patient_id"),
+    setId: strOrNull(row, "observation_set_id") ?? str(row, "id"),
+    code: str(row, "code"),
+    display: str(row, "display"),
+    valueNumber: numOrNull(row, "value_number"),
+    valueText: strOrNull(row, "value_text"),
+    unit: strOrNull(row, "unit"),
+    recordedByUserId: strOrNull(row, "recorded_by_user_id"),
+    recordedAt: new Date(row["recorded_at"] as string),
+  };
+}
+
+function mapClinicalNote(row: Row): ClinicalNoteRecord {
+  const content = row["content"];
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    encounterId: str(row, "encounter_id"),
+    patientId: str(row, "patient_id"),
+    authorUserId: strOrNull(row, "author_user_id"),
+    status: str(row, "status") as ClinicalNoteRecord["status"],
+    content:
+      content === null || content === undefined
+        ? {}
+        : typeof content === "string"
+          ? (JSON.parse(content) as ClinicalNoteContentRecord)
+          : (content as ClinicalNoteContentRecord),
+    noteVersion: Number(row["note_version"]),
+    supersedesId: strOrNull(row, "supersedes_id"),
+    amendmentReason: strOrNull(row, "amendment_reason"),
+    signedAt: tsOrNull(row, "signed_at"),
+    signedByUserId: strOrNull(row, "signed_by_user_id"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapPrescription(row: Row): PrescriptionRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: str(row, "facility_id"),
+    encounterId: strOrNull(row, "encounter_id"),
+    patientId: str(row, "patient_id"),
+    practitionerId: str(row, "practitioner_id"),
+    status: str(row, "status") as PrescriptionRecord["status"],
+    prescriptionNumber: strOrNull(row, "prescription_number"),
+    prescriptionVersion: Number(row["prescription_version"] ?? 1),
+    supersedesId: strOrNull(row, "supersedes_id"),
+    amendmentReason: strOrNull(row, "amendment_reason"),
+    advice: strOrNull(row, "advice"),
+    followUpDate: dateStr(row, "follow_up_date"),
+    allergyWarningConfirmed: row["allergy_warning_confirmed"] === true,
+    signedAt: tsOrNull(row, "signed_at"),
+    signedByUserId: strOrNull(row, "signed_by_user_id"),
+    createdByUserId: strOrNull(row, "created_by_user_id"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapPrescriptionItem(row: Row): PrescriptionItemRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    prescriptionId: str(row, "prescription_id"),
+    medicineName: str(row, "medicine_name"),
+    genericName: strOrNull(row, "generic_name"),
+    strength: strOrNull(row, "strength"),
+    dosageForm: strOrNull(row, "dosage_form"),
+    dose: str(row, "dose_instruction"),
+    route: strOrNull(row, "route") ?? "oral",
+    frequencyCode: strOrNull(row, "frequency_code") ?? "",
+    frequencyText: strOrNull(row, "frequency_text"),
+    durationDays: numOrNull(row, "duration_days"),
+    quantity: numOrNull(row, "quantity"),
+    foodTiming: strOrNull(row, "food_timing") ?? "any_time",
+    instructions: strOrNull(row, "notes"),
+    sortOrder: Number(row["sort_order"] ?? 0),
+  };
+}
+
+function mapDiagnosticCatalog(row: Row): DiagnosticCatalogRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    code: str(row, "code"),
+    name: str(row, "name"),
+    category: strOrNull(row, "category"),
+    specimenType: strOrNull(row, "specimen_type"),
+    priceMinor: Number(row["price_minor"]),
+    currency: str(row, "currency"),
+    referenceRange: strOrNull(row, "reference_range"),
+    turnaroundHours: numOrNull(row, "turnaround_hours"),
+    status: str(row, "status"),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapDiagnosticOrder(row: Row): DiagnosticOrderRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: str(row, "facility_id"),
+    patientId: str(row, "patient_id"),
+    encounterId: strOrNull(row, "encounter_id"),
+    practitionerId: strOrNull(row, "ordered_by_practitioner_id"),
+    orderedByUserId: strOrNull(row, "ordered_by_user_id"),
+    status: str(row, "status") as DiagnosticOrderRecord["status"],
+    priority: str(row, "priority"),
+    clinicalIndication: strOrNull(row, "clinical_indication"),
+    cancelReason: strOrNull(row, "cancel_reason"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapDiagnosticOrderItem(row: Row): DiagnosticOrderItemRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    orderId: str(row, "order_id"),
+    catalogItemId: str(row, "catalog_item_id"),
+    status: str(row, "status") as DiagnosticOrderItemRecord["status"],
+    priceMinor: Number(row["price_minor"]),
+    currency: str(row, "currency"),
+    specimenId: strOrNull(row, "specimen_id"),
+    collectedByUserId: strOrNull(row, "collected_by_user_id"),
+    collectedAt: tsOrNull(row, "collected_at"),
+    processingAt: tsOrNull(row, "processing_at"),
+    completedAt: tsOrNull(row, "completed_at"),
+    cancelReason: strOrNull(row, "cancel_reason"),
+    version: Number(row["version"] ?? 1),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapDiagnosticResult(row: Row): DiagnosticResultRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    orderItemId: str(row, "order_item_id"),
+    patientId: str(row, "patient_id"),
+    resultStatus: str(row, "result_status") as DiagnosticResultRecord["resultStatus"],
+    value: strOrNull(row, "result_value") ?? "",
+    numericValue: numOrNull(row, "numeric_value"),
+    unit: strOrNull(row, "result_unit"),
+    referenceRange: strOrNull(row, "reference_range"),
+    flag: (strOrNull(row, "flag") ?? "normal") as DiagnosticResultRecord["flag"],
+    interpretation: strOrNull(row, "interpretation"),
+    enteredByUserId: strOrNull(row, "entered_by_user_id"),
+    enteredAt: tsOrNull(row, "entered_at"),
+    authorizedByUserId: strOrNull(row, "authorized_by_user_id"),
+    authorizedAt: tsOrNull(row, "authorized_at"),
+    supersedesId: strOrNull(row, "supersedes_id"),
+    amendmentReason: strOrNull(row, "amendment_reason"),
+    resultVersion: Number(row["result_version"] ?? 1),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapNotification(row: Row): NotificationRecord {
+  const payload = row["payload"];
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: strOrNull(row, "facility_id"),
+    recipientUserId: strOrNull(row, "recipient_user_id"),
+    patientId: strOrNull(row, "recipient_patient_id"),
+    channel: str(row, "channel"),
+    status: str(row, "status"),
+    templateCode: str(row, "template_code"),
+    title: str(row, "title"),
+    body: str(row, "body"),
+    payload:
+      payload === null || payload === undefined
+        ? {}
+        : typeof payload === "string"
+          ? (JSON.parse(payload) as Record<string, unknown>)
+          : (payload as Record<string, unknown>),
+    scheduledAt: tsOrNull(row, "scheduled_at"),
+    dedupeKey: strOrNull(row, "dedupe_key"),
+    createdAt: new Date(row["created_at"] as string),
+  };
+}
+
 function isExclusionViolation(error: unknown): boolean {
   return (
     typeof error === "object" && error !== null && (error as { code?: string }).code === "23P01"
@@ -248,7 +483,8 @@ export class PgClinicStore implements ClinicStore {
 
   async findFacility(organizationId: string, facilityId: string): Promise<FacilityRef | null> {
     const row = await this.one(
-      `SELECT id, organization_id, name, timezone, status FROM facilities
+      `SELECT id, organization_id, name, timezone, status,
+              address_line, city, phone FROM facilities
        WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
       [organizationId, facilityId],
     );
@@ -259,6 +495,9 @@ export class PgClinicStore implements ClinicStore {
           name: str(row, "name"),
           timezone: str(row, "timezone"),
           status: str(row, "status"),
+          addressLine: strOrNull(row, "address_line"),
+          city: strOrNull(row, "city"),
+          phone: strOrNull(row, "phone"),
         }
       : null;
   }
@@ -1720,6 +1959,901 @@ export class PgClinicStore implements ClinicStore {
       [organizationId, appointmentId],
     );
     return rows.length;
+  }
+
+  /* Phase 6: consultation, prescription, diagnostics */
+
+  /** Whitelisted dynamic patch; column names come from code, never input. */
+  private async patchRow(
+    table: string,
+    organizationId: string,
+    id: string,
+    patch: Record<string, unknown>,
+    columns: Record<string, string>,
+    extraWhere = "",
+    extraParams: unknown[] = [],
+  ): Promise<Row | null> {
+    const sets: string[] = [];
+    const params: unknown[] = [organizationId, id, ...extraParams];
+    for (const [field, column] of Object.entries(columns)) {
+      if (!(field in patch)) continue;
+      const value = patch[field];
+      params.push(
+        value instanceof Date
+          ? value.toISOString()
+          : value !== null && typeof value === "object"
+            ? JSON.stringify(value)
+            : value,
+      );
+      sets.push(`${column} = $${params.length}`);
+    }
+    if (sets.length === 0) {
+      return this.one(
+        `SELECT * FROM ${table} WHERE organization_id = $1 AND id = $2 ${extraWhere}`,
+        params,
+      );
+    }
+    sets.push("version = version + 1", "updated_at = now()");
+    return this.one(
+      `UPDATE ${table} SET ${sets.join(", ")}
+       WHERE organization_id = $1 AND id = $2 ${extraWhere}
+       RETURNING *`,
+      params,
+    );
+  }
+
+  async findOrganization(organizationId: string): Promise<OrganizationRef | null> {
+    const row = await this.one(
+      `SELECT id, name, timezone, default_currency FROM organizations
+       WHERE id = $1 AND deleted_at IS NULL`,
+      [organizationId],
+    );
+    return row
+      ? {
+          id: str(row, "id"),
+          name: str(row, "name"),
+          timezone: str(row, "timezone"),
+          defaultCurrency: str(row, "default_currency"),
+        }
+      : null;
+  }
+
+  async createEncounter(encounter: EncounterRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO encounters
+           (id, organization_id, facility_id, patient_id, practitioner_id,
+            appointment_id, queue_entry_id, status, chief_complaint,
+            started_at, created_by_user_id, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [
+          encounter.id,
+          encounter.organizationId,
+          encounter.facilityId,
+          encounter.patientId,
+          encounter.practitionerId,
+          encounter.appointmentId,
+          encounter.queueEntryId,
+          encounter.status,
+          encounter.chiefComplaint,
+          encounter.startedAt.toISOString(),
+          encounter.createdByUserId,
+          encounter.version,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("appointment already has an active encounter");
+      }
+      throw error;
+    }
+  }
+
+  async findEncounter(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<EncounterRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM encounters
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [organizationId, encounterId],
+    );
+    return row ? mapEncounter(row) : null;
+  }
+
+  async findActiveEncounterForAppointment(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<EncounterRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM encounters
+       WHERE organization_id = $1 AND appointment_id = $2
+         AND status = 'in_progress' AND deleted_at IS NULL`,
+      [organizationId, appointmentId],
+    );
+    return row ? mapEncounter(row) : null;
+  }
+
+  async listEncounters(input: {
+    organizationId: string;
+    patientId?: string;
+    practitionerId?: string;
+    facilityId?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<EncounterRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM encounters
+       WHERE organization_id = $1 AND deleted_at IS NULL
+         AND ($2::uuid IS NULL OR patient_id = $2)
+         AND ($3::uuid IS NULL OR practitioner_id = $3)
+         AND ($4::uuid IS NULL OR facility_id = $4)
+         AND ($5::text IS NULL OR status::text = $5)
+       ORDER BY started_at DESC
+       LIMIT $6`,
+      [
+        input.organizationId,
+        input.patientId ?? null,
+        input.practitionerId ?? null,
+        input.facilityId ?? null,
+        input.status ?? null,
+        input.limit ?? 200,
+      ],
+    );
+    return rows.map(mapEncounter);
+  }
+
+  async updateEncounter(
+    organizationId: string,
+    encounterId: string,
+    patch: Partial<EncounterRecord>,
+  ): Promise<EncounterRecord | null> {
+    const row = await this.patchRow(
+      "encounters",
+      organizationId,
+      encounterId,
+      patch as Record<string, unknown>,
+      {
+        status: "status",
+        chiefComplaint: "chief_complaint",
+        completedAt: "completed_at",
+        cancelledAt: "cancelled_at",
+        cancelReason: "cancel_reason",
+      },
+      "AND deleted_at IS NULL",
+    );
+    return row ? mapEncounter(row) : null;
+  }
+
+  async createObservations(observations: ObservationRecord[]): Promise<void> {
+    for (const observation of observations) {
+      await this.db.query(
+        `INSERT INTO observations
+           (id, organization_id, encounter_id, patient_id, observation_set_id,
+            code, display, value_text, value_number, unit,
+            recorded_by_user_id, recorded_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [
+          observation.id,
+          observation.organizationId,
+          observation.encounterId,
+          observation.patientId,
+          observation.setId,
+          observation.code,
+          observation.display,
+          observation.valueText,
+          observation.valueNumber === null ? null : String(observation.valueNumber),
+          observation.unit,
+          observation.recordedByUserId,
+          observation.recordedAt.toISOString(),
+        ],
+      );
+    }
+  }
+
+  async listObservations(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<ObservationRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM observations
+       WHERE organization_id = $1 AND encounter_id = $2
+       ORDER BY recorded_at, created_at`,
+      [organizationId, encounterId],
+    );
+    return rows.map(mapObservation);
+  }
+
+  async createClinicalNote(note: ClinicalNoteRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO clinical_notes
+           (id, organization_id, encounter_id, patient_id, author_user_id,
+            note_type, status, content, note_version, supersedes_id,
+            amendment_reason, signed_at, signed_by_user_id, version)
+         VALUES ($1,$2,$3,$4,$5,'consultation',$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [
+          note.id,
+          note.organizationId,
+          note.encounterId,
+          note.patientId,
+          note.authorUserId,
+          note.status,
+          JSON.stringify(note.content),
+          note.noteVersion,
+          note.supersedesId,
+          note.amendmentReason,
+          note.signedAt?.toISOString() ?? null,
+          note.signedByUserId,
+          note.version,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("encounter already has a draft note");
+      }
+      throw error;
+    }
+  }
+
+  async findClinicalNote(
+    organizationId: string,
+    noteId: string,
+  ): Promise<ClinicalNoteRecord | null> {
+    const row = await this.one(
+      "SELECT * FROM clinical_notes WHERE organization_id = $1 AND id = $2",
+      [organizationId, noteId],
+    );
+    return row ? mapClinicalNote(row) : null;
+  }
+
+  async findCurrentNote(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<ClinicalNoteRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM clinical_notes
+       WHERE organization_id = $1 AND encounter_id = $2 AND status IN ('draft', 'final')
+       ORDER BY CASE status WHEN 'draft' THEN 0 ELSE 1 END, note_version DESC
+       LIMIT 1`,
+      [organizationId, encounterId],
+    );
+    return row ? mapClinicalNote(row) : null;
+  }
+
+  async listClinicalNotes(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<ClinicalNoteRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM clinical_notes
+       WHERE organization_id = $1 AND encounter_id = $2
+       ORDER BY note_version, created_at`,
+      [organizationId, encounterId],
+    );
+    return rows.map(mapClinicalNote);
+  }
+
+  async updateClinicalNoteDraft(
+    organizationId: string,
+    noteId: string,
+    expectedVersion: number,
+    content: ClinicalNoteContentRecord,
+  ): Promise<ClinicalNoteRecord | null> {
+    const row = await this.one(
+      `UPDATE clinical_notes
+       SET content = $3, version = version + 1, updated_at = now()
+       WHERE organization_id = $1 AND id = $2 AND status = 'draft' AND version = $4
+       RETURNING *`,
+      [organizationId, noteId, JSON.stringify(content), expectedVersion],
+    );
+    return row ? mapClinicalNote(row) : null;
+  }
+
+  async updateClinicalNote(
+    organizationId: string,
+    noteId: string,
+    patch: Partial<ClinicalNoteRecord>,
+  ): Promise<ClinicalNoteRecord | null> {
+    const row = await this.patchRow(
+      "clinical_notes",
+      organizationId,
+      noteId,
+      patch as Record<string, unknown>,
+      {
+        status: "status",
+        content: "content",
+        signedAt: "signed_at",
+        signedByUserId: "signed_by_user_id",
+        amendmentReason: "amendment_reason",
+      },
+    );
+    return row ? mapClinicalNote(row) : null;
+  }
+
+  async allocatePrescriptionNumberValue(organizationId: string): Promise<number> {
+    const row = await this.one(
+      `INSERT INTO prescription_number_sequences (organization_id, next_value)
+       VALUES ($1, 2)
+       ON CONFLICT (organization_id) DO UPDATE
+         SET next_value = prescription_number_sequences.next_value + 1,
+             updated_at = now()
+       RETURNING next_value - 1 AS allocated`,
+      [organizationId],
+    );
+    return Number(row?.["allocated"]);
+  }
+
+  private async insertPrescriptionItems(items: PrescriptionItemRecord[]): Promise<void> {
+    for (const item of items) {
+      await this.db.query(
+        `INSERT INTO prescription_items
+           (id, organization_id, prescription_id, medicine_name, generic_name,
+            strength, dosage_form, dose_instruction, route, frequency_code,
+            frequency_text, duration_days, quantity, food_timing, notes, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [
+          item.id,
+          item.organizationId,
+          item.prescriptionId,
+          item.medicineName,
+          item.genericName,
+          item.strength,
+          item.dosageForm,
+          item.dose,
+          item.route,
+          item.frequencyCode,
+          item.frequencyText,
+          item.durationDays,
+          item.quantity,
+          item.foodTiming,
+          item.instructions,
+          item.sortOrder,
+        ],
+      );
+    }
+  }
+
+  async createPrescription(
+    prescription: PrescriptionRecord,
+    items: PrescriptionItemRecord[],
+  ): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO prescriptions
+           (id, organization_id, facility_id, encounter_id, patient_id,
+            practitioner_id, status, prescription_number, prescription_version,
+            supersedes_id, amendment_reason, advice, follow_up_date,
+            allergy_warning_confirmed, signed_at, signed_by_user_id,
+            created_by_user_id, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        [
+          prescription.id,
+          prescription.organizationId,
+          prescription.facilityId,
+          prescription.encounterId,
+          prescription.patientId,
+          prescription.practitionerId,
+          prescription.status,
+          prescription.prescriptionNumber,
+          prescription.prescriptionVersion,
+          prescription.supersedesId,
+          prescription.amendmentReason,
+          prescription.advice,
+          prescription.followUpDate,
+          prescription.allergyWarningConfirmed,
+          prescription.signedAt?.toISOString() ?? null,
+          prescription.signedByUserId,
+          prescription.createdByUserId,
+          prescription.version,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("prescription number version already exists");
+      }
+      throw error;
+    }
+    await this.insertPrescriptionItems(items);
+  }
+
+  async findPrescription(
+    organizationId: string,
+    prescriptionId: string,
+  ): Promise<PrescriptionRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM prescriptions
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [organizationId, prescriptionId],
+    );
+    return row ? mapPrescription(row) : null;
+  }
+
+  async listPrescriptions(input: {
+    organizationId: string;
+    patientId?: string;
+    encounterId?: string;
+    status?: string;
+  }): Promise<PrescriptionRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM prescriptions
+       WHERE organization_id = $1 AND deleted_at IS NULL
+         AND ($2::uuid IS NULL OR patient_id = $2)
+         AND ($3::uuid IS NULL OR encounter_id = $3)
+         AND ($4::text IS NULL OR status::text = $4)
+       ORDER BY created_at DESC
+       LIMIT 500`,
+      [
+        input.organizationId,
+        input.patientId ?? null,
+        input.encounterId ?? null,
+        input.status ?? null,
+      ],
+    );
+    return rows.map(mapPrescription);
+  }
+
+  async listPrescriptionItems(
+    organizationId: string,
+    prescriptionId: string,
+  ): Promise<PrescriptionItemRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM prescription_items
+       WHERE organization_id = $1 AND prescription_id = $2
+       ORDER BY sort_order, created_at`,
+      [organizationId, prescriptionId],
+    );
+    return rows.map(mapPrescriptionItem);
+  }
+
+  async updatePrescriptionDraft(
+    organizationId: string,
+    prescriptionId: string,
+    expectedVersion: number,
+    patch: Partial<PrescriptionRecord>,
+    items: PrescriptionItemRecord[] | null,
+  ): Promise<PrescriptionRecord | null> {
+    const row = await this.patchRow(
+      "prescriptions",
+      organizationId,
+      prescriptionId,
+      patch as Record<string, unknown>,
+      {
+        advice: "advice",
+        followUpDate: "follow_up_date",
+        allergyWarningConfirmed: "allergy_warning_confirmed",
+      },
+      "AND status = 'draft' AND version = $3 AND deleted_at IS NULL",
+      [expectedVersion],
+    );
+    if (!row) return null;
+    if (items) {
+      await this.db.query(
+        "DELETE FROM prescription_items WHERE organization_id = $1 AND prescription_id = $2",
+        [organizationId, prescriptionId],
+      );
+      await this.insertPrescriptionItems(items);
+    }
+    return mapPrescription(row);
+  }
+
+  async updatePrescription(
+    organizationId: string,
+    prescriptionId: string,
+    patch: Partial<PrescriptionRecord>,
+  ): Promise<PrescriptionRecord | null> {
+    const row = await this.patchRow(
+      "prescriptions",
+      organizationId,
+      prescriptionId,
+      patch as Record<string, unknown>,
+      {
+        status: "status",
+        prescriptionNumber: "prescription_number",
+        signedAt: "signed_at",
+        signedByUserId: "signed_by_user_id",
+        allergyWarningConfirmed: "allergy_warning_confirmed",
+      },
+      "AND deleted_at IS NULL",
+    );
+    return row ? mapPrescription(row) : null;
+  }
+
+  async listPrescriptionVersions(
+    organizationId: string,
+    prescriptionNumber: string,
+  ): Promise<PrescriptionRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM prescriptions
+       WHERE organization_id = $1 AND prescription_number = $2 AND deleted_at IS NULL
+       ORDER BY prescription_version`,
+      [organizationId, prescriptionNumber],
+    );
+    return rows.map(mapPrescription);
+  }
+
+  async createDiagnosticCatalogItem(item: DiagnosticCatalogRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO diagnostic_catalog_items
+           (id, organization_id, code, name, category, specimen_type,
+            price_minor, currency, reference_range, turnaround_hours, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [
+          item.id,
+          item.organizationId,
+          item.code,
+          item.name,
+          item.category,
+          item.specimenType,
+          item.priceMinor,
+          item.currency,
+          item.referenceRange,
+          item.turnaroundHours,
+          item.status,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("diagnostic catalog code already exists");
+      }
+      throw error;
+    }
+  }
+
+  async findDiagnosticCatalogItem(
+    organizationId: string,
+    catalogItemId: string,
+  ): Promise<DiagnosticCatalogRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM diagnostic_catalog_items
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [organizationId, catalogItemId],
+    );
+    return row ? mapDiagnosticCatalog(row) : null;
+  }
+
+  async listDiagnosticCatalogItems(input: {
+    organizationId: string;
+    query?: string;
+    status?: string;
+  }): Promise<DiagnosticCatalogRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM diagnostic_catalog_items
+       WHERE organization_id = $1 AND deleted_at IS NULL
+         AND ($2::text IS NULL OR status = $2)
+         AND ($3::text IS NULL OR code ILIKE '%' || $3 || '%'
+              OR name ILIKE '%' || $3 || '%'
+              OR COALESCE(category, '') ILIKE '%' || $3 || '%')
+       ORDER BY code
+       LIMIT 500`,
+      [input.organizationId, input.status ?? null, input.query ?? null],
+    );
+    return rows.map(mapDiagnosticCatalog);
+  }
+
+  async updateDiagnosticCatalogItem(
+    organizationId: string,
+    catalogItemId: string,
+    patch: Partial<DiagnosticCatalogRecord>,
+  ): Promise<DiagnosticCatalogRecord | null> {
+    // Catalog rows have no optimistic version column; patch directly.
+    const sets: string[] = [];
+    const params: unknown[] = [organizationId, catalogItemId];
+    const columns: Record<string, string> = {
+      name: "name",
+      category: "category",
+      specimenType: "specimen_type",
+      priceMinor: "price_minor",
+      currency: "currency",
+      referenceRange: "reference_range",
+      turnaroundHours: "turnaround_hours",
+      status: "status",
+    };
+    for (const [field, column] of Object.entries(columns)) {
+      if (!(field in patch)) continue;
+      params.push((patch as Record<string, unknown>)[field]);
+      sets.push(`${column} = $${params.length}`);
+    }
+    if (sets.length === 0) return this.findDiagnosticCatalogItem(organizationId, catalogItemId);
+    sets.push("updated_at = now()");
+    const row = await this.one(
+      `UPDATE diagnostic_catalog_items SET ${sets.join(", ")}
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
+       RETURNING *`,
+      params,
+    );
+    return row ? mapDiagnosticCatalog(row) : null;
+  }
+
+  async createDiagnosticOrder(
+    order: DiagnosticOrderRecord,
+    items: DiagnosticOrderItemRecord[],
+  ): Promise<void> {
+    await this.db.query(
+      `INSERT INTO diagnostic_orders
+         (id, organization_id, facility_id, patient_id, encounter_id,
+          ordered_by_practitioner_id, ordered_by_user_id, status, priority,
+          clinical_indication, version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [
+        order.id,
+        order.organizationId,
+        order.facilityId,
+        order.patientId,
+        order.encounterId,
+        order.practitionerId,
+        order.orderedByUserId,
+        order.status,
+        order.priority,
+        order.clinicalIndication,
+        order.version,
+      ],
+    );
+    for (const item of items) {
+      await this.db.query(
+        `INSERT INTO diagnostic_order_items
+           (id, organization_id, order_id, catalog_item_id, status,
+            price_minor, currency, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          item.id,
+          item.organizationId,
+          item.orderId,
+          item.catalogItemId,
+          item.status,
+          item.priceMinor,
+          item.currency,
+          item.version,
+        ],
+      );
+    }
+  }
+
+  async findDiagnosticOrder(
+    organizationId: string,
+    orderId: string,
+  ): Promise<DiagnosticOrderRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM diagnostic_orders
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [organizationId, orderId],
+    );
+    return row ? mapDiagnosticOrder(row) : null;
+  }
+
+  async listDiagnosticOrders(input: {
+    organizationId: string;
+    patientId?: string;
+    encounterId?: string;
+    facilityId?: string;
+    status?: string;
+  }): Promise<DiagnosticOrderRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM diagnostic_orders
+       WHERE organization_id = $1 AND deleted_at IS NULL
+         AND ($2::uuid IS NULL OR patient_id = $2)
+         AND ($3::uuid IS NULL OR encounter_id = $3)
+         AND ($4::uuid IS NULL OR facility_id = $4)
+         AND ($5::text IS NULL OR status::text = $5)
+       ORDER BY created_at DESC
+       LIMIT 500`,
+      [
+        input.organizationId,
+        input.patientId ?? null,
+        input.encounterId ?? null,
+        input.facilityId ?? null,
+        input.status ?? null,
+      ],
+    );
+    return rows.map(mapDiagnosticOrder);
+  }
+
+  async updateDiagnosticOrder(
+    organizationId: string,
+    orderId: string,
+    patch: Partial<DiagnosticOrderRecord>,
+  ): Promise<DiagnosticOrderRecord | null> {
+    const row = await this.patchRow(
+      "diagnostic_orders",
+      organizationId,
+      orderId,
+      patch as Record<string, unknown>,
+      { status: "status", cancelReason: "cancel_reason" },
+      "AND deleted_at IS NULL",
+    );
+    return row ? mapDiagnosticOrder(row) : null;
+  }
+
+  async listDiagnosticOrderItems(
+    organizationId: string,
+    orderId: string,
+  ): Promise<DiagnosticOrderItemRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM diagnostic_order_items
+       WHERE organization_id = $1 AND order_id = $2
+       ORDER BY created_at`,
+      [organizationId, orderId],
+    );
+    return rows.map(mapDiagnosticOrderItem);
+  }
+
+  async findDiagnosticOrderItem(
+    organizationId: string,
+    itemId: string,
+  ): Promise<DiagnosticOrderItemRecord | null> {
+    const row = await this.one(
+      "SELECT * FROM diagnostic_order_items WHERE organization_id = $1 AND id = $2",
+      [organizationId, itemId],
+    );
+    return row ? mapDiagnosticOrderItem(row) : null;
+  }
+
+  async updateDiagnosticOrderItem(
+    organizationId: string,
+    itemId: string,
+    patch: Partial<DiagnosticOrderItemRecord>,
+  ): Promise<DiagnosticOrderItemRecord | null> {
+    const row = await this.patchRow(
+      "diagnostic_order_items",
+      organizationId,
+      itemId,
+      patch as Record<string, unknown>,
+      {
+        status: "status",
+        specimenId: "specimen_id",
+        collectedByUserId: "collected_by_user_id",
+        collectedAt: "collected_at",
+        processingAt: "processing_at",
+        completedAt: "completed_at",
+        cancelReason: "cancel_reason",
+      },
+    );
+    return row ? mapDiagnosticOrderItem(row) : null;
+  }
+
+  async createDiagnosticResult(result: DiagnosticResultRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO diagnostic_results
+         (id, organization_id, order_item_id, patient_id, status, result_status,
+          result_value, numeric_value, result_unit, reference_range, flag,
+          interpretation, entered_by_user_id, entered_at,
+          authorized_by_user_id, authorized_at, supersedes_id,
+          amendment_reason, result_version, version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+      [
+        result.id,
+        result.organizationId,
+        result.orderItemId,
+        result.patientId,
+        result.resultStatus === "authorized" ? "reviewed" : "completed",
+        result.resultStatus,
+        result.value,
+        result.numericValue === null ? null : String(result.numericValue),
+        result.unit,
+        result.referenceRange,
+        result.flag,
+        result.interpretation,
+        result.enteredByUserId,
+        result.enteredAt?.toISOString() ?? null,
+        result.authorizedByUserId,
+        result.authorizedAt?.toISOString() ?? null,
+        result.supersedesId,
+        result.amendmentReason,
+        result.resultVersion,
+        result.version,
+      ],
+    );
+  }
+
+  async findDiagnosticResult(
+    organizationId: string,
+    resultId: string,
+  ): Promise<DiagnosticResultRecord | null> {
+    const row = await this.one(
+      "SELECT * FROM diagnostic_results WHERE organization_id = $1 AND id = $2",
+      [organizationId, resultId],
+    );
+    return row ? mapDiagnosticResult(row) : null;
+  }
+
+  async findCurrentResultForItem(
+    organizationId: string,
+    orderItemId: string,
+  ): Promise<DiagnosticResultRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM diagnostic_results
+       WHERE organization_id = $1 AND order_item_id = $2
+         AND result_status IN ('entered', 'authorized')
+       ORDER BY result_version DESC
+       LIMIT 1`,
+      [organizationId, orderItemId],
+    );
+    return row ? mapDiagnosticResult(row) : null;
+  }
+
+  async listDiagnosticResults(
+    organizationId: string,
+    orderItemId: string,
+  ): Promise<DiagnosticResultRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM diagnostic_results
+       WHERE organization_id = $1 AND order_item_id = $2
+       ORDER BY result_version`,
+      [organizationId, orderItemId],
+    );
+    return rows.map(mapDiagnosticResult);
+  }
+
+  async updateDiagnosticResult(
+    organizationId: string,
+    resultId: string,
+    patch: Partial<DiagnosticResultRecord>,
+  ): Promise<DiagnosticResultRecord | null> {
+    const row = await this.patchRow(
+      "diagnostic_results",
+      organizationId,
+      resultId,
+      patch as Record<string, unknown>,
+      {
+        resultStatus: "result_status",
+        authorizedByUserId: "authorized_by_user_id",
+        authorizedAt: "authorized_at",
+      },
+    );
+    if (row && patch.resultStatus) {
+      await this.db.query(
+        `UPDATE diagnostic_results
+         SET status = CASE WHEN $3 = 'authorized' THEN 'reviewed'::diagnostic_status
+                           ELSE 'completed'::diagnostic_status END
+         WHERE organization_id = $1 AND id = $2`,
+        [organizationId, resultId, patch.resultStatus],
+      );
+    }
+    return row ? mapDiagnosticResult(row) : null;
+  }
+
+  async createNotification(notification: NotificationRecord): Promise<boolean> {
+    const row = await this.one(
+      `INSERT INTO notifications
+         (id, organization_id, facility_id, recipient_user_id,
+          recipient_patient_id, channel, status, template_code, title, body,
+          payload, scheduled_at, dedupe_key)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       ON CONFLICT (organization_id, dedupe_key)
+         WHERE dedupe_key IS NOT NULL DO NOTHING
+       RETURNING id`,
+      [
+        notification.id,
+        notification.organizationId,
+        notification.facilityId,
+        notification.recipientUserId,
+        notification.patientId,
+        notification.channel,
+        notification.status,
+        notification.templateCode,
+        notification.title,
+        notification.body,
+        JSON.stringify(notification.payload),
+        notification.scheduledAt?.toISOString() ?? null,
+        notification.dedupeKey,
+      ],
+    );
+    return row !== null;
+  }
+
+  async listNotifications(
+    organizationId: string,
+    templateCode?: string,
+  ): Promise<NotificationRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM notifications
+       WHERE organization_id = $1
+         AND ($2::text IS NULL OR template_code = $2)
+       ORDER BY created_at`,
+      [organizationId, templateCode ?? null],
+    );
+    return rows.map(mapNotification);
   }
 
   async countBookedAppointments(input: {

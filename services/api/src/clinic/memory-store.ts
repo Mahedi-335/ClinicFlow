@@ -23,6 +23,18 @@ import {
   type QueueRecord,
   type ReminderRecord,
   type RoomRef,
+  type ClinicalNoteContentRecord,
+  type ClinicalNoteRecord,
+  type DiagnosticCatalogRecord,
+  type DiagnosticOrderItemRecord,
+  type DiagnosticOrderRecord,
+  type DiagnosticResultRecord,
+  type EncounterRecord,
+  type NotificationRecord,
+  type ObservationRecord,
+  type OrganizationRef,
+  type PrescriptionItemRecord,
+  type PrescriptionRecord,
 } from "./store";
 
 /** In-memory ClinicStore for unit tests / explicit local demos.
@@ -58,6 +70,18 @@ export class MemoryClinicStore implements ClinicStore {
   queues: QueueRecord[] = [];
   queueEntries: QueueEntryRecord[] = [];
   reminders: ReminderRecord[] = [];
+  organizations: OrganizationRef[] = [];
+  encounters: EncounterRecord[] = [];
+  observations: ObservationRecord[] = [];
+  clinicalNotes: ClinicalNoteRecord[] = [];
+  prescriptions: PrescriptionRecord[] = [];
+  prescriptionItems: PrescriptionItemRecord[] = [];
+  diagnosticCatalog: DiagnosticCatalogRecord[] = [];
+  diagnosticOrders: DiagnosticOrderRecord[] = [];
+  diagnosticOrderItems: DiagnosticOrderItemRecord[] = [];
+  diagnosticResults: DiagnosticResultRecord[] = [];
+  notifications: NotificationRecord[] = [];
+  private prescriptionSequences = new Map<string, number>();
   private tokenSequences = new Map<string, number>();
   bookedAppointments: Array<{
     organizationId: string;
@@ -884,6 +908,483 @@ export class MemoryClinicStore implements ClinicStore {
       }
     }
     return cancelled;
+  }
+
+  /* Phase 6: consultation, prescription, diagnostics */
+  async findOrganization(organizationId: string): Promise<OrganizationRef | null> {
+    return this.organizations.find((o) => o.id === organizationId) ?? null;
+  }
+
+  async createEncounter(encounter: EncounterRecord): Promise<void> {
+    if (
+      encounter.appointmentId &&
+      encounter.status === "in_progress" &&
+      this.encounters.some(
+        (e) =>
+          e.organizationId === encounter.organizationId &&
+          e.appointmentId === encounter.appointmentId &&
+          e.status === "in_progress",
+      )
+    ) {
+      throw new ClinicStoreConflict("appointment already has an active encounter");
+    }
+    this.encounters.push(encounter);
+  }
+
+  async findEncounter(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<EncounterRecord | null> {
+    return (
+      this.encounters.find((e) => e.organizationId === organizationId && e.id === encounterId) ??
+      null
+    );
+  }
+
+  async findActiveEncounterForAppointment(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<EncounterRecord | null> {
+    return (
+      this.encounters.find(
+        (e) =>
+          e.organizationId === organizationId &&
+          e.appointmentId === appointmentId &&
+          e.status === "in_progress",
+      ) ?? null
+    );
+  }
+
+  async listEncounters(input: {
+    organizationId: string;
+    patientId?: string;
+    practitionerId?: string;
+    facilityId?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<EncounterRecord[]> {
+    return this.encounters
+      .filter(
+        (e) =>
+          e.organizationId === input.organizationId &&
+          (!input.patientId || e.patientId === input.patientId) &&
+          (!input.practitionerId || e.practitionerId === input.practitionerId) &&
+          (!input.facilityId || e.facilityId === input.facilityId) &&
+          (!input.status || e.status === input.status),
+      )
+      .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
+      .slice(0, input.limit ?? 200);
+  }
+
+  async updateEncounter(
+    organizationId: string,
+    encounterId: string,
+    patch: Partial<EncounterRecord>,
+  ): Promise<EncounterRecord | null> {
+    const existing = await this.findEncounter(organizationId, encounterId);
+    if (!existing) return null;
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    return existing;
+  }
+
+  async createObservations(observations: ObservationRecord[]): Promise<void> {
+    this.observations.push(...observations);
+  }
+
+  async listObservations(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<ObservationRecord[]> {
+    return this.observations
+      .filter((o) => o.organizationId === organizationId && o.encounterId === encounterId)
+      .sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
+  }
+
+  async createClinicalNote(note: ClinicalNoteRecord): Promise<void> {
+    if (
+      note.status === "draft" &&
+      this.clinicalNotes.some(
+        (n) =>
+          n.organizationId === note.organizationId &&
+          n.encounterId === note.encounterId &&
+          n.status === "draft",
+      )
+    ) {
+      throw new ClinicStoreConflict("encounter already has a draft note");
+    }
+    this.clinicalNotes.push(note);
+  }
+
+  async findClinicalNote(
+    organizationId: string,
+    noteId: string,
+  ): Promise<ClinicalNoteRecord | null> {
+    return (
+      this.clinicalNotes.find((n) => n.organizationId === organizationId && n.id === noteId) ?? null
+    );
+  }
+
+  async findCurrentNote(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<ClinicalNoteRecord | null> {
+    const notes = await this.listClinicalNotes(organizationId, encounterId);
+    return (
+      notes.find((n) => n.status === "draft") ??
+      notes.filter((n) => n.status === "final").sort((a, b) => b.noteVersion - a.noteVersion)[0] ??
+      null
+    );
+  }
+
+  async listClinicalNotes(
+    organizationId: string,
+    encounterId: string,
+  ): Promise<ClinicalNoteRecord[]> {
+    return this.clinicalNotes
+      .filter((n) => n.organizationId === organizationId && n.encounterId === encounterId)
+      .sort(
+        (a, b) => a.noteVersion - b.noteVersion || a.createdAt.getTime() - b.createdAt.getTime(),
+      );
+  }
+
+  async updateClinicalNoteDraft(
+    organizationId: string,
+    noteId: string,
+    expectedVersion: number,
+    content: ClinicalNoteContentRecord,
+  ): Promise<ClinicalNoteRecord | null> {
+    const existing = await this.findClinicalNote(organizationId, noteId);
+    if (!existing || existing.status !== "draft" || existing.version !== expectedVersion) {
+      return null;
+    }
+    existing.content = content;
+    existing.version += 1;
+    existing.updatedAt = new Date();
+    return existing;
+  }
+
+  async updateClinicalNote(
+    organizationId: string,
+    noteId: string,
+    patch: Partial<ClinicalNoteRecord>,
+  ): Promise<ClinicalNoteRecord | null> {
+    const existing = await this.findClinicalNote(organizationId, noteId);
+    if (!existing) return null;
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    return existing;
+  }
+
+  async allocatePrescriptionNumberValue(organizationId: string): Promise<number> {
+    const next = this.prescriptionSequences.get(organizationId) ?? 1;
+    this.prescriptionSequences.set(organizationId, next + 1);
+    return next;
+  }
+
+  async createPrescription(
+    prescription: PrescriptionRecord,
+    items: PrescriptionItemRecord[],
+  ): Promise<void> {
+    if (
+      prescription.prescriptionNumber &&
+      this.prescriptions.some(
+        (r) =>
+          r.organizationId === prescription.organizationId &&
+          r.prescriptionNumber === prescription.prescriptionNumber &&
+          r.prescriptionVersion === prescription.prescriptionVersion,
+      )
+    ) {
+      throw new ClinicStoreConflict("prescription number version already exists");
+    }
+    this.prescriptions.push(prescription);
+    this.prescriptionItems.push(...items);
+  }
+
+  async findPrescription(
+    organizationId: string,
+    prescriptionId: string,
+  ): Promise<PrescriptionRecord | null> {
+    return (
+      this.prescriptions.find(
+        (r) => r.organizationId === organizationId && r.id === prescriptionId,
+      ) ?? null
+    );
+  }
+
+  async listPrescriptions(input: {
+    organizationId: string;
+    patientId?: string;
+    encounterId?: string;
+    status?: string;
+  }): Promise<PrescriptionRecord[]> {
+    return this.prescriptions
+      .filter(
+        (r) =>
+          r.organizationId === input.organizationId &&
+          (!input.patientId || r.patientId === input.patientId) &&
+          (!input.encounterId || r.encounterId === input.encounterId) &&
+          (!input.status || r.status === input.status),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async listPrescriptionItems(
+    organizationId: string,
+    prescriptionId: string,
+  ): Promise<PrescriptionItemRecord[]> {
+    return this.prescriptionItems
+      .filter((i) => i.organizationId === organizationId && i.prescriptionId === prescriptionId)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async updatePrescriptionDraft(
+    organizationId: string,
+    prescriptionId: string,
+    expectedVersion: number,
+    patch: Partial<PrescriptionRecord>,
+    items: PrescriptionItemRecord[] | null,
+  ): Promise<PrescriptionRecord | null> {
+    const existing = await this.findPrescription(organizationId, prescriptionId);
+    if (!existing || existing.status !== "draft" || existing.version !== expectedVersion) {
+      return null;
+    }
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    if (items) {
+      this.prescriptionItems = this.prescriptionItems.filter(
+        (i) => !(i.organizationId === organizationId && i.prescriptionId === prescriptionId),
+      );
+      this.prescriptionItems.push(...items);
+    }
+    return existing;
+  }
+
+  async updatePrescription(
+    organizationId: string,
+    prescriptionId: string,
+    patch: Partial<PrescriptionRecord>,
+  ): Promise<PrescriptionRecord | null> {
+    const existing = await this.findPrescription(organizationId, prescriptionId);
+    if (!existing) return null;
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    return existing;
+  }
+
+  async listPrescriptionVersions(
+    organizationId: string,
+    prescriptionNumber: string,
+  ): Promise<PrescriptionRecord[]> {
+    return this.prescriptions
+      .filter(
+        (r) => r.organizationId === organizationId && r.prescriptionNumber === prescriptionNumber,
+      )
+      .sort((a, b) => a.prescriptionVersion - b.prescriptionVersion);
+  }
+
+  async createDiagnosticCatalogItem(item: DiagnosticCatalogRecord): Promise<void> {
+    if (
+      this.diagnosticCatalog.some(
+        (c) => c.organizationId === item.organizationId && c.code === item.code,
+      )
+    ) {
+      throw new ClinicStoreConflict("diagnostic catalog code already exists");
+    }
+    this.diagnosticCatalog.push(item);
+  }
+
+  async findDiagnosticCatalogItem(
+    organizationId: string,
+    catalogItemId: string,
+  ): Promise<DiagnosticCatalogRecord | null> {
+    return (
+      this.diagnosticCatalog.find(
+        (c) => c.organizationId === organizationId && c.id === catalogItemId,
+      ) ?? null
+    );
+  }
+
+  async listDiagnosticCatalogItems(input: {
+    organizationId: string;
+    query?: string;
+    status?: string;
+  }): Promise<DiagnosticCatalogRecord[]> {
+    const query = input.query?.toLowerCase();
+    return this.diagnosticCatalog
+      .filter(
+        (c) =>
+          c.organizationId === input.organizationId &&
+          (!input.status || c.status === input.status) &&
+          (!query ||
+            c.code.toLowerCase().includes(query) ||
+            c.name.toLowerCase().includes(query) ||
+            (c.category ?? "").toLowerCase().includes(query)),
+      )
+      .sort((a, b) => a.code.localeCompare(b.code));
+  }
+
+  async updateDiagnosticCatalogItem(
+    organizationId: string,
+    catalogItemId: string,
+    patch: Partial<DiagnosticCatalogRecord>,
+  ): Promise<DiagnosticCatalogRecord | null> {
+    const existing = await this.findDiagnosticCatalogItem(organizationId, catalogItemId);
+    if (!existing) return null;
+    Object.assign(existing, patch, { updatedAt: new Date() });
+    return existing;
+  }
+
+  async createDiagnosticOrder(
+    order: DiagnosticOrderRecord,
+    items: DiagnosticOrderItemRecord[],
+  ): Promise<void> {
+    this.diagnosticOrders.push(order);
+    this.diagnosticOrderItems.push(...items);
+  }
+
+  async findDiagnosticOrder(
+    organizationId: string,
+    orderId: string,
+  ): Promise<DiagnosticOrderRecord | null> {
+    return (
+      this.diagnosticOrders.find((o) => o.organizationId === organizationId && o.id === orderId) ??
+      null
+    );
+  }
+
+  async listDiagnosticOrders(input: {
+    organizationId: string;
+    patientId?: string;
+    encounterId?: string;
+    facilityId?: string;
+    status?: string;
+  }): Promise<DiagnosticOrderRecord[]> {
+    return this.diagnosticOrders
+      .filter(
+        (o) =>
+          o.organizationId === input.organizationId &&
+          (!input.patientId || o.patientId === input.patientId) &&
+          (!input.encounterId || o.encounterId === input.encounterId) &&
+          (!input.facilityId || o.facilityId === input.facilityId) &&
+          (!input.status || o.status === input.status),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async updateDiagnosticOrder(
+    organizationId: string,
+    orderId: string,
+    patch: Partial<DiagnosticOrderRecord>,
+  ): Promise<DiagnosticOrderRecord | null> {
+    const existing = await this.findDiagnosticOrder(organizationId, orderId);
+    if (!existing) return null;
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    return existing;
+  }
+
+  async listDiagnosticOrderItems(
+    organizationId: string,
+    orderId: string,
+  ): Promise<DiagnosticOrderItemRecord[]> {
+    return this.diagnosticOrderItems.filter(
+      (i) => i.organizationId === organizationId && i.orderId === orderId,
+    );
+  }
+
+  async findDiagnosticOrderItem(
+    organizationId: string,
+    itemId: string,
+  ): Promise<DiagnosticOrderItemRecord | null> {
+    return (
+      this.diagnosticOrderItems.find(
+        (i) => i.organizationId === organizationId && i.id === itemId,
+      ) ?? null
+    );
+  }
+
+  async updateDiagnosticOrderItem(
+    organizationId: string,
+    itemId: string,
+    patch: Partial<DiagnosticOrderItemRecord>,
+  ): Promise<DiagnosticOrderItemRecord | null> {
+    const existing = await this.findDiagnosticOrderItem(organizationId, itemId);
+    if (!existing) return null;
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    return existing;
+  }
+
+  async createDiagnosticResult(result: DiagnosticResultRecord): Promise<void> {
+    this.diagnosticResults.push(result);
+  }
+
+  async findDiagnosticResult(
+    organizationId: string,
+    resultId: string,
+  ): Promise<DiagnosticResultRecord | null> {
+    return (
+      this.diagnosticResults.find(
+        (r) => r.organizationId === organizationId && r.id === resultId,
+      ) ?? null
+    );
+  }
+
+  async findCurrentResultForItem(
+    organizationId: string,
+    orderItemId: string,
+  ): Promise<DiagnosticResultRecord | null> {
+    const results = await this.listDiagnosticResults(organizationId, orderItemId);
+    return (
+      results
+        .filter((r) => r.resultStatus === "entered" || r.resultStatus === "authorized")
+        .sort((a, b) => b.resultVersion - a.resultVersion)[0] ?? null
+    );
+  }
+
+  async listDiagnosticResults(
+    organizationId: string,
+    orderItemId: string,
+  ): Promise<DiagnosticResultRecord[]> {
+    return this.diagnosticResults
+      .filter((r) => r.organizationId === organizationId && r.orderItemId === orderItemId)
+      .sort((a, b) => a.resultVersion - b.resultVersion);
+  }
+
+  async updateDiagnosticResult(
+    organizationId: string,
+    resultId: string,
+    patch: Partial<DiagnosticResultRecord>,
+  ): Promise<DiagnosticResultRecord | null> {
+    const existing = await this.findDiagnosticResult(organizationId, resultId);
+    if (!existing) return null;
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    return existing;
+  }
+
+  async createNotification(notification: NotificationRecord): Promise<boolean> {
+    if (
+      notification.dedupeKey &&
+      (this.notifications.some(
+        (n) =>
+          n.organizationId === notification.organizationId &&
+          n.dedupeKey === notification.dedupeKey,
+      ) ||
+        this.reminders.some(
+          (r) =>
+            r.organizationId === notification.organizationId &&
+            r.dedupeKey === notification.dedupeKey,
+        ))
+    ) {
+      return false;
+    }
+    this.notifications.push(notification);
+    return true;
+  }
+
+  async listNotifications(
+    organizationId: string,
+    templateCode?: string,
+  ): Promise<NotificationRecord[]> {
+    return this.notifications.filter(
+      (n) =>
+        n.organizationId === organizationId && (!templateCode || n.templateCode === templateCode),
+    );
   }
 
   async countBookedAppointments(input: {

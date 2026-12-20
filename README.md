@@ -125,6 +125,23 @@ audiences, no-show tracking/report, and scheduled appointment
 reminders (sending arrives with Phase 7 adapters). Details:
 `docs/appointments-queue.md`.
 
+## Consultation, prescription and diagnostics
+
+Phase 6 API: encounter start from a checked-in appointment or a
+serving queue entry with a doctor workspace read (allergies,
+conditions, history, previous encounters), vitals observation sets
+with server-computed BMI, draft/sign/amend clinical notes where a
+signed note is never overwritten, a prescription builder with
+structured medication items, allergy warnings that need explicit
+prescriber confirmation, sequential prescription numbers at
+signing, signed-version amendments and structured print/export
+data, plus diagnostics catalog, orders, specimen
+collect/process flow, result entry separate from authorization
+(the authorizer cannot be the enterer), result amendment history,
+and critical-result notification records (sending is Phase 7).
+Receptionist and billing get 403 on all clinical endpoints.
+Details: `docs/consultation-prescription-diagnostics.md`.
+
 ## Checks
 
 ```bash
