@@ -47,6 +47,11 @@ export const patientCreateSchema = z.object({
   /** Must be true to proceed when duplicate candidates are found.
    *  The API never auto-merges; it warns and waits for this flag. */
   confirmDuplicate: z.boolean().default(false),
+  /** Optional facility context for facility-scoped staff: the
+   *  guard checks it against the caller's grant. The patient
+   *  registry itself is organization-level, so this is not stored
+   *  on the patient (registration audit records it). */
+  facilityId: uuid.optional(),
 });
 export type PatientCreateInput = z.infer<typeof patientCreateSchema>;
 
@@ -63,10 +68,17 @@ export const patientUpdateSchema = z.object({
   emergencyContactPhone: phone.nullable().optional(),
   /** Optimistic-lock version the client last read. Required. */
   version: z.number().int().min(1),
+  /** Optional facility context for facility-scoped staff: the
+   *  guard checks it against the caller's grant. The patient
+   *  registry itself is organization-level, so this is not stored
+   *  on the patient (registration audit records it). */
+  facilityId: uuid.optional(),
 });
 export type PatientUpdateInput = z.infer<typeof patientUpdateSchema>;
 
 export const patientSearchQuerySchema = z.object({
+  /** Optional facility context for facility-scoped staff. */
+  facilityId: uuid.optional(),
   query: z.string().trim().max(200).default(""),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),

@@ -8,8 +8,10 @@ import 'package:http/http.dart' as http;
 /// Live mode is the real run path: `main()` builds this from
 /// `--dart-define=API_BASE_URL=...` (default emulator host
 /// `http://10.0.2.2:3000`). Demo mode is an explicit, labelled
-/// fallback: `--dart-define=DEMO_MODE=true` or an empty
-/// `API_BASE_URL`. Widget tests construct the app in demo mode.
+/// fallback: `--dart-define=DEMO_MODE=true`, an empty
+/// `API_BASE_URL`, or the runtime Explore-demo session entered from
+/// the login screen in any build (see SessionController.enterDemo).
+/// Widget tests construct the app in demo mode.
 class ApiConfig {
   const ApiConfig({required this.baseUrl, required this.demoMode});
 
@@ -202,11 +204,22 @@ class ClinicFlowApiClient {
     this.timeout = const Duration(seconds: 15),
     this.maxRetries = 2,
     Sleeper? sleeper,
+    bool Function()? networkBlocked,
   })  : _client = client ?? http.Client(),
-        _sleep = sleeper ?? ((d) => Future<void>.delayed(d));
+        _sleep = sleeper ?? ((d) => Future<void>.delayed(d)),
+        _networkBlocked = networkBlocked;
 
   final ApiConfig config;
   final TokenProvider? tokens;
+
+  /// Runtime demo session (Explore demo in a live build): when this
+  /// returns true every request is refused before any socket is
+  /// touched, so demo screens can never reach the live API or send
+  /// a live token even if a code path forgets its demo branch.
+  final bool Function()? _networkBlocked;
+
+  bool get networkBlocked =>
+      config.demoMode || (_networkBlocked?.call() ?? false);
   final Duration timeout;
   final int maxRetries;
   final http.Client _client;
@@ -229,8 +242,13 @@ class ClinicFlowApiClient {
     bool auth = true,
     String? idempotencyKey,
   }) =>
-      _request('POST', path,
-          body: body, auth: auth, idempotencyKey: idempotencyKey,);
+      _request(
+        'POST',
+        path,
+        body: body,
+        auth: auth,
+        idempotencyKey: idempotencyKey,
+      );
 
   Future<dynamic> patchJson(String path, {Object? body}) =>
       _request('PATCH', path, body: body);
@@ -252,13 +270,26 @@ class ClinicFlowApiClient {
     String? idempotencyKey,
     bool isRetryAfterRefresh = false,
   }) async {
+    if (networkBlocked) {
+      throw const ApiException(
+        statusCode: 0,
+        code: 'demo_mode',
+        message: 'Demo mode: no live server calls are made.',
+      );
+    }
     var attempt = 0;
     while (true) {
       attempt++;
       http.Response response;
       try {
-        response = await _send(method, path,
-            query: query, body: body, auth: auth, key: idempotencyKey,);
+        response = await _send(
+          method,
+          path,
+          query: query,
+          body: body,
+          auth: auth,
+          key: idempotencyKey,
+        );
       } catch (error) {
         if (_retryable(method, idempotencyKey) && attempt <= maxRetries) {
           await _sleep(Duration(milliseconds: 300 * attempt * attempt));
@@ -277,12 +308,15 @@ class ClinicFlowApiClient {
           tokens?.refreshToken != null) {
         final refreshed = await _refreshOnce();
         if (refreshed) {
-          return _request(method, path,
-              query: query,
-              body: body,
-              auth: auth,
-              idempotencyKey: idempotencyKey,
-              isRetryAfterRefresh: true,);
+          return _request(
+            method,
+            path,
+            query: query,
+            body: body,
+            auth: auth,
+            idempotencyKey: idempotencyKey,
+            isRetryAfterRefresh: true,
+          );
         }
       }
       if (response.statusCode >= 200 && response.statusCode < 300) {

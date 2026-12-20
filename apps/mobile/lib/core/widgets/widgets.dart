@@ -1383,7 +1383,9 @@ class _LoadingViewState extends State<LoadingView>
           children: [
             Row(
               children: [
-                _bar(0.16, 44),
+                // Fixed width: a fractional bar inside a Row gets
+                // unbounded width and crashes layout.
+                SizedBox(width: 56, child: _bar(1, 44)),
                 const SizedBox(width: Space.md),
                 Expanded(
                   child: Column(

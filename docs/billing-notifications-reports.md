@@ -92,7 +92,13 @@ values.
   per-attempt failure log (`GET /notifications/:id`).
 - Retry: failures reschedule with backoff 1m/5m/15m/60m up to
   `maxAttempts` (5). `POST /notifications/:id/retry` re-queues a
-  failed/suppressed notification.
+  failed/suppressed notification (`exports.manage` or
+  `organization.manage`).
+- Centre read state: `read_at`/`read_by_user_id` (migration `0008`),
+  null = unread. `POST /notifications/:id/mark-read` marks one read —
+  tenant-scoped, gated like listing the centre (`reports.read` or
+  `exports.manage` for its facility), idempotent, audited as
+  `notifications.read` on the first transition only.
 - Consent/opt-out is per patient + channel
   (`GET/PUT /notifications/preferences/:patientId`). An opted-out
   channel is suppressed at send time — except critical clinical

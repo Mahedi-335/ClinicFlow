@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../api/clinicflow_api_client.dart';
 import '../models/models.dart';
+import '../models/report_models.dart';
 
 String newIdempotencyKey(String prefix) {
   final random = Random.secure();
@@ -51,6 +52,36 @@ String timeLabel(DateTime? value) {
   return '$hour12:$minute ${local.hour >= 12 ? 'PM' : 'AM'}';
 }
 
+const _monthNames = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// "20 Dec 2026, 10:24 AM" in local time; empty when unknown.
+String dateTimeLabel(DateTime? value) {
+  if (value == null) return '';
+  final local = value.toLocal();
+  return '${local.day} ${_monthNames[local.month - 1]} ${local.year}, '
+      '${timeLabel(local)}';
+}
+
+/// "20 Dec 2026" in local time; empty when unknown.
+String dateLabel(DateTime? value) {
+  if (value == null) return '';
+  final local = value.toLocal();
+  return '${local.day} ${_monthNames[local.month - 1]} ${local.year}';
+}
+
 Patient patientFromJson(Map<String, dynamic> j) {
   final clinical = asMap(j['clinical']);
   List<String> names(dynamic raw, String key) => [
@@ -79,6 +110,7 @@ Patient patientFromJson(Map<String, dynamic> j) {
         : '$emergencyName${emergencyPhone.isEmpty ? '' : ' · $emergencyPhone'}',
     version: _i(j, ['version'], 1),
     dateOfBirth: j['dateOfBirth']?.toString(),
+    createdAt: DateTime.tryParse(_s(j, ['createdAt'])),
   );
 }
 
@@ -167,6 +199,7 @@ Invoice invoiceFromJson(Map<String, dynamic> j) {
     status: _s(j, ['status'], 'issued'),
     patientId: _s(j, ['patientId']),
     currency: _s(j, ['currency'], 'BDT'),
+    createdAt: DateTime.tryParse(_s(j, ['createdAt', 'issuedAt'])),
   );
 }
 
@@ -182,6 +215,7 @@ List<DiagnosticOrder> diagnosticOrdersFromJson(Map<String, dynamic> order) {
         testName: _s(order, ['testName', 'catalogName'], 'Diagnostic test'),
         status: _s(order, ['status'], 'ordered'),
         patientId: _s(order, ['patientId']),
+        createdAt: DateTime.tryParse(_s(order, ['createdAt'])),
       ),
     ];
   }
@@ -210,6 +244,7 @@ List<DiagnosticOrder> diagnosticOrdersFromJson(Map<String, dynamic> order) {
           flag: latest['flag']?.toString(),
           enteredBy: latest['enteredByName']?.toString() ??
               latest['enteredBy']?.toString(),
+          createdAt: DateTime.tryParse(_s(order, ['createdAt'])),
         );
       }(),
   ];
@@ -252,6 +287,8 @@ class AppNotification {
     required this.status,
     required this.channel,
     this.createdAt,
+    this.readAt,
+    this.failureReason,
   });
   final String id;
   final String title;
@@ -259,17 +296,247 @@ class AppNotification {
   final String status;
   final String channel;
   final DateTime? createdAt;
+
+  /// Centre read state from the backend; null = unread.
+  final DateTime? readAt;
+  final String? failureReason;
+
+  bool get isUnread => readAt == null;
+
+  /// Backend retry accepts only failed/suppressed rows.
+  bool get canRetry => status == 'failed' || status == 'suppressed';
+
+  AppNotification copyWith({String? status, DateTime? readAt}) =>
+      AppNotification(
+        id: id,
+        title: title,
+        body: body,
+        status: status ?? this.status,
+        channel: channel,
+        createdAt: createdAt,
+        readAt: readAt ?? this.readAt,
+        failureReason: status == 'pending' ? null : failureReason,
+      );
+
   factory AppNotification.fromJson(Map<String, dynamic> j) {
     final vars = asMap(j['variables']);
     return AppNotification(
       id: _s(j, ['id']),
-      title: _s(vars, ['title'], _s(j, ['templateCode'], 'Notification')),
-      body: _s(vars, ['body', 'message'], _s(j, ['channel'])),
+      // Backend rows carry top-level title/body; variables is only a
+      // fallback for older payloads.
+      title: _s(j, ['title'], _s(vars, ['title'], 'Notification')),
+      body: _s(j, ['body'], _s(vars, ['body', 'message'])),
       status: _s(j, ['status'], 'scheduled'),
       channel: _s(j, ['channel'], 'in_app'),
       createdAt: DateTime.tryParse(_s(j, ['createdAt', 'scheduledAt'])),
+      readAt: DateTime.tryParse(_s(j, ['readAt'])),
+      failureReason: j['failureReason']?.toString(),
     );
   }
+}
+
+/// Backend document rules (docs/patients-practitioners.md): PDF, PNG,
+/// JPEG or WebP only, 10 MB max, content sniffed server-side.
+const maxPatientDocumentBytes = 10 * 1024 * 1024;
+
+const patientDocumentTypes = [
+  'prescription',
+  'lab_report',
+  'imaging',
+  'referral',
+  'consent',
+  'identity',
+  'other',
+];
+
+/// MIME type the backend accepts for [fileName], or null when the
+/// extension is not an allowed document type.
+String? mimeTypeForFileName(String fileName) {
+  final dot = fileName.lastIndexOf('.');
+  if (dot < 0) return null;
+  return switch (fileName.substring(dot + 1).toLowerCase()) {
+    'pdf' => 'application/pdf',
+    'png' => 'image/png',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'webp' => 'image/webp',
+    _ => null,
+  };
+}
+
+PatientDocument patientDocumentFromJson(Map<String, dynamic> j) =>
+    PatientDocument(
+      id: _s(j, ['id']),
+      patientId: _s(j, ['patientId']),
+      documentType: _s(j, ['documentType'], 'other'),
+      title: _s(j, ['title'], 'Document'),
+      mimeType: _s(j, ['mimeType']),
+      sizeBytes: _i(j, ['sizeBytes']),
+      createdAt: DateTime.tryParse(_s(j, ['createdAt'])),
+    );
+
+/// Signed download link from
+/// `GET /patients/:id/documents/:documentId/download-url`.
+/// Memory storage returns a relative path; [url] is already resolved
+/// against the API origin so it can be opened directly.
+class DocumentDownloadLink {
+  const DocumentDownloadLink({
+    required this.url,
+    required this.expiresInSeconds,
+  });
+  final String url;
+  final int expiresInSeconds;
+}
+
+String _statusLabel(String raw) => raw
+    .split('_')
+    .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+    .join(' ');
+
+/// Builds the live patient timeline from real records only, newest
+/// first. Every source is optional: a source the caller's role cannot
+/// read (e.g. clinical for receptionist/billing) is simply absent,
+/// never invented. Lists are filtered to [patient] again here even
+/// though the API also accepts a patientId query.
+List<TimelineEvent> buildPatientTimeline({
+  required Patient patient,
+  List<Appointment> appointments = const [],
+  Map<String, dynamic>? clinical,
+  List<DiagnosticOrder> diagnosticOrders = const [],
+  List<Invoice> invoices = const [],
+  List<PatientDocument> documents = const [],
+}) {
+  final events = <TimelineEvent>[];
+  void add(String title, String subtitle, DateTime? at, String kind) {
+    events.add(
+      TimelineEvent(
+        title: title,
+        subtitle: subtitle,
+        when: dateTimeLabel(at),
+        kind: kind,
+        at: at,
+      ),
+    );
+  }
+
+  for (final a in appointments.where((a) => a.patientId == patient.id)) {
+    final at = a.startsAt;
+    add(
+      'Appointment ${_statusLabel(a.status.name == 'checkedIn' ? 'checked_in' : a.status.name == 'inProgress' ? 'in_progress' : a.status.name == 'noShow' ? 'no_show' : a.status.name).toLowerCase()}',
+      [
+        a.practitionerName,
+        if (a.room.isNotEmpty) a.room,
+        _statusLabel(a.reasonCategory),
+      ].join(' · '),
+      at,
+      'appointment',
+    );
+  }
+
+  if (clinical != null) {
+    for (final allergy in asMapList(clinical['allergies'])) {
+      final reaction = _s(allergy, ['reaction']);
+      final severity = _s(allergy, ['severity']);
+      add(
+        'Allergy recorded: ${_s(allergy, ['substance'], 'Allergen')}',
+        [
+          if (reaction.isNotEmpty) reaction,
+          if (severity.isNotEmpty) _statusLabel(severity),
+        ].join(' · '),
+        DateTime.tryParse(_s(allergy, ['createdAt'])),
+        'allergy',
+      );
+    }
+    for (final condition in asMapList(clinical['conditions'])) {
+      add(
+        'Condition: ${_s(condition, ['name'], 'Condition')}',
+        [
+          _statusLabel(_s(condition, ['status'], 'active')),
+          if (_s(condition, ['code']).isNotEmpty) _s(condition, ['code']),
+        ].join(' · '),
+        DateTime.tryParse(
+          _s(condition, ['diagnosedOn', 'createdAt']),
+        ),
+        'condition',
+      );
+    }
+    for (final history in asMapList(clinical['medicalHistory'])) {
+      add(
+        _s(history, ['title'], 'Medical history'),
+        [
+          _statusLabel(_s(history, ['category'])),
+          if (_s(history, ['description']).isNotEmpty)
+            _s(history, ['description']),
+        ].where((e) => e.isNotEmpty).join(' · '),
+        DateTime.tryParse(_s(history, ['occurredOn', 'createdAt'])),
+        'history',
+      );
+    }
+  }
+
+  for (final order
+      in diagnosticOrders.where((o) => o.patientId == patient.id)) {
+    final result = order.resultValue == null
+        ? _statusLabel(order.status)
+        : '${order.resultValue}${order.unit == null ? '' : ' ${order.unit}'}'
+            '${order.flag == null ? '' : ' · ${order.flag}'}';
+    add(
+      '${order.testName} ${_statusLabel(order.status).toLowerCase()}',
+      result,
+      order.createdAt,
+      'result',
+    );
+  }
+
+  for (final invoice in invoices.where((i) => i.patientId == patient.id)) {
+    add(
+      'Invoice ${invoice.number} ${_statusLabel(invoice.status).toLowerCase()}',
+      '${formatMoney(invoice.totalMinor)} · '
+          'paid ${formatMoney(invoice.paidMinor)}'
+          '${invoice.balanceMinor > 0 ? ' · due ${formatMoney(invoice.balanceMinor)}' : ''}',
+      invoice.createdAt,
+      'invoice',
+    );
+  }
+
+  for (final document in documents.where((d) => d.patientId == patient.id)) {
+    add(
+      document.title,
+      '${document.typeLabel} · ${document.sizeLabel}',
+      document.createdAt,
+      'document',
+    );
+  }
+
+  if (patient.createdAt != null) {
+    add(
+      'Patient registered',
+      patient.patientNumber,
+      patient.createdAt,
+      'registration',
+    );
+  }
+
+  events.sort((a, b) {
+    if (a.at == null && b.at == null) return 0;
+    if (a.at == null) return 1;
+    if (b.at == null) return -1;
+    return b.at!.compareTo(a.at!);
+  });
+  return events;
+}
+
+/// Live timeline plus which sources failed, so the UI can show what
+/// loaded and offer retry instead of crashing or hiding the gap.
+/// A 403 source is expected for restricted roles and is NOT counted
+/// as a failure.
+class PatientTimelineResult {
+  const PatientTimelineResult({
+    required this.events,
+    required this.failedSources,
+  });
+  final List<TimelineEvent> events;
+  final List<String> failedSources;
+  bool get isPartial => failedSources.isNotEmpty;
 }
 
 /// Real API repositories. Every method maps backend JSON onto the
@@ -279,12 +546,21 @@ class ApiRepositories {
   final ClinicFlowApiClient client;
 
   // Patients -------------------------------------------------------
-  Future<List<Patient>> searchPatients(String query) async {
-    final json = await client.getJson(ApiPaths.patients, query: {
-      if (query.trim().isNotEmpty) 'query': query.trim(),
-      'page': '1',
-      'pageSize': '50',
-    },);
+  Future<List<Patient>> searchPatients(
+    String query, {
+    String? facilityId,
+  }) async {
+    final json = await client.getJson(
+      ApiPaths.patients,
+      query: {
+        // Facility context for facility-scoped staff (backend also
+        // implies it for single-facility grants when omitted).
+        if (facilityId != null) 'facilityId': facilityId,
+        if (query.trim().isNotEmpty) 'query': query.trim(),
+        'page': '1',
+        'pageSize': '50',
+      },
+    );
     return [for (final p in asMapList(json)) patientFromJson(p)];
   }
 
@@ -302,19 +578,27 @@ class ApiRepositories {
     String? emergencyContactName,
     String? emergencyContactPhone,
     bool confirmDuplicate = false,
+    String? facilityId,
   }) async {
-    final json = asMap(await client.postJson(ApiPaths.patients, body: {
-      'fullName': fullName.trim(),
-      if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
-      if (dateOfBirth != null) 'dateOfBirth': dateOfBirth,
-      if (sex != null) 'sex': sex,
-      if (bloodGroup != null && bloodGroup.isNotEmpty) 'bloodGroup': bloodGroup,
-      if (emergencyContactName != null && emergencyContactName.isNotEmpty)
-        'emergencyContactName': emergencyContactName,
-      if (emergencyContactPhone != null && emergencyContactPhone.isNotEmpty)
-        'emergencyContactPhone': emergencyContactPhone,
-      'confirmDuplicate': confirmDuplicate,
-    },),);
+    final json = asMap(
+      await client.postJson(
+        ApiPaths.patients,
+        body: {
+          'fullName': fullName.trim(),
+          if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+          if (dateOfBirth != null) 'dateOfBirth': dateOfBirth,
+          if (sex != null) 'sex': sex,
+          if (bloodGroup != null && bloodGroup.isNotEmpty)
+            'bloodGroup': bloodGroup,
+          if (emergencyContactName != null && emergencyContactName.isNotEmpty)
+            'emergencyContactName': emergencyContactName,
+          if (emergencyContactPhone != null && emergencyContactPhone.isNotEmpty)
+            'emergencyContactPhone': emergencyContactPhone,
+          'confirmDuplicate': confirmDuplicate,
+          if (facilityId != null) 'facilityId': facilityId,
+        },
+      ),
+    );
     return patientFromJson(asMap(json['patient'] ?? json));
   }
 
@@ -322,8 +606,121 @@ class ApiRepositories {
       asMap(await client.getJson('${ApiPaths.patients}/$id/clinical'));
 
   Future<void> addAllergy(String patientId, String substance) async {
-    await client.postJson('${ApiPaths.patients}/$patientId/allergies',
-        body: {'substance': substance},);
+    await client.postJson(
+      '${ApiPaths.patients}/$patientId/allergies',
+      body: {'substance': substance},
+    );
+  }
+
+  // Patient documents -------------------------------------------------
+  // POST/GET /patients/:id/documents and
+  // GET /patients/:id/documents/:documentId/download-url
+  // (docs/patients-practitioners.md). Upload is base64 JSON; list and
+  // download need encounters.read or patients.update, upload needs
+  // patients.update or encounters.create (enforced server-side).
+
+  Future<List<PatientDocument>> patientDocuments(String id) async {
+    final json = await client.getJson('${ApiPaths.patients}/$id/documents');
+    final documents = [
+      for (final d in asMapList(json)) patientDocumentFromJson(d),
+    ];
+    documents.sort(
+      (a, b) =>
+          (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)),
+    );
+    return documents;
+  }
+
+  Future<PatientDocument> uploadPatientDocument(
+    String id, {
+    required String fileName,
+    required String mimeType,
+    required String base64,
+    String? title,
+    String documentType = 'other',
+    String? facilityId,
+  }) async {
+    // Backend caps title/fileName at 200 characters.
+    String capped(String value) =>
+        value.length > 200 ? value.substring(0, 200) : value;
+    final displayTitle =
+        (title == null || title.trim().isEmpty) ? fileName : title.trim();
+    final json = asMap(
+      await client.postJson(
+        '${ApiPaths.patients}/$id/documents',
+        body: {
+          'documentType': documentType,
+          'title': capped(displayTitle),
+          'fileName': capped(fileName),
+          'mimeType': mimeType,
+          'contentBase64': base64,
+          if (facilityId != null) 'facilityId': facilityId,
+        },
+      ),
+    );
+    return patientDocumentFromJson(json);
+  }
+
+  Future<DocumentDownloadLink> patientDocumentDownloadUrl(
+    String id,
+    String documentId,
+  ) async {
+    final json = asMap(
+      await client.getJson(
+        '${ApiPaths.patients}/$id/documents/$documentId/download-url',
+      ),
+    );
+    var url = _s(json, ['url']);
+    if (url.startsWith('/')) {
+      // Memory storage returns /api/v1/patient-documents/download/<token>;
+      // resolve it against the API origin (S3 URLs are already absolute).
+      var origin = client.config.baseUrl.replaceAll(RegExp(r'/+$'), '');
+      if (origin.endsWith('/api/v1')) {
+        origin = origin.substring(0, origin.length - '/api/v1'.length);
+      }
+      url = '$origin$url';
+    }
+    return DocumentDownloadLink(
+      url: url,
+      expiresInSeconds: _i(json, ['expiresInSeconds'], 300),
+    );
+  }
+
+  /// Live timeline for one patient. Each source is fetched on its own;
+  /// a 403 (role cannot read that source) degrades to "absent", other
+  /// failures are reported in [PatientTimelineResult.failedSources].
+  Future<PatientTimelineResult> patientTimeline(Patient patient) async {
+    final failed = <String>[];
+    Future<T?> source<T>(String name, Future<T> Function() run) async {
+      try {
+        return await run();
+      } on ApiException catch (e) {
+        if (e.statusCode != 403) failed.add(name);
+        return null;
+      } catch (_) {
+        failed.add(name);
+        return null;
+      }
+    }
+
+    final results = await Future.wait([
+      source('appointments', () => appointments(patientId: patient.id)),
+      source('clinical', () => patientClinical(patient.id)),
+      source('diagnostics', () => diagnosticOrders(patientId: patient.id)),
+      source('invoices', () => invoices(patientId: patient.id)),
+      source('documents', () => patientDocuments(patient.id)),
+    ]);
+    return PatientTimelineResult(
+      events: buildPatientTimeline(
+        patient: patient,
+        appointments: (results[0] as List<Appointment>?) ?? const [],
+        clinical: results[1] as Map<String, dynamic>?,
+        diagnosticOrders: (results[2] as List<DiagnosticOrder>?) ?? const [],
+        invoices: (results[3] as List<Invoice>?) ?? const [],
+        documents: (results[4] as List<PatientDocument>?) ?? const [],
+      ),
+      failedSources: failed,
+    );
   }
 
   // Practitioners + slots ------------------------------------------
@@ -338,12 +735,15 @@ class ApiRepositories {
     required DateTime date,
   }) async {
     final day = date.toIso8601String().substring(0, 10);
-    final json = await client.getJson(ApiPaths.appointmentSlots, query: {
-      'practitionerId': practitionerId,
-      'facilityId': facilityId,
-      'from': day,
-      'to': day,
-    },);
+    final json = await client.getJson(
+      ApiPaths.appointmentSlots,
+      query: {
+        'practitionerId': practitionerId,
+        'facilityId': facilityId,
+        'from': day,
+        'to': day,
+      },
+    );
     final slots = <SlotOption>[];
     void collect(dynamic raw) {
       for (final session in asMapList(raw)) {
@@ -355,10 +755,12 @@ class ApiRepositories {
           );
           if (start == null) continue;
           if (map['available'] == false || map['booked'] == true) continue;
-          slots.add(SlotOption(
-            startsAt: start,
-            endsAt: start.add(Duration(minutes: slotMinutes)),
-          ),);
+          slots.add(
+            SlotOption(
+              startsAt: start,
+              endsAt: start.add(Duration(minutes: slotMinutes)),
+            ),
+          );
         }
         collect(session['sessions']);
       }
@@ -374,13 +776,18 @@ class ApiRepositories {
   Future<List<Appointment>> appointments({
     String? facilityId,
     DateTime? date,
+    String? patientId,
   }) async {
-    final json = await client.getJson(ApiPaths.appointments, query: {
-      if (facilityId != null) 'facilityId': facilityId,
-      if (date != null) 'date': date.toIso8601String().substring(0, 10),
-      'page': '1',
-      'pageSize': '100',
-    },);
+    final json = await client.getJson(
+      ApiPaths.appointments,
+      query: {
+        if (facilityId != null) 'facilityId': facilityId,
+        if (patientId != null) 'patientId': patientId,
+        if (date != null) 'date': date.toIso8601String().substring(0, 10),
+        'page': '1',
+        'pageSize': '100',
+      },
+    );
     return [for (final a in asMapList(json)) appointmentFromJson(a)];
   }
 
@@ -394,20 +801,22 @@ class ApiRepositories {
     String? idempotencyKey,
   }) async {
     final key = idempotencyKey ?? newIdempotencyKey('appointment');
-    final json = asMap(await client.postJson(
-      ApiPaths.appointments,
-      idempotencyKey: key,
-      body: {
-        'patientId': patientId,
-        'practitionerId': practitionerId,
-        'facilityId': facilityId,
-        'startsAt': startsAt.toUtc().toIso8601String(),
-        'endsAt': endsAt.toUtc().toIso8601String(),
-        'reasonCategory': reasonCategory,
-        'status': 'confirmed',
-        'idempotencyKey': key,
-      },
-    ),);
+    final json = asMap(
+      await client.postJson(
+        ApiPaths.appointments,
+        idempotencyKey: key,
+        body: {
+          'patientId': patientId,
+          'practitionerId': practitionerId,
+          'facilityId': facilityId,
+          'startsAt': startsAt.toUtc().toIso8601String(),
+          'endsAt': endsAt.toUtc().toIso8601String(),
+          'reasonCategory': reasonCategory,
+          'status': 'confirmed',
+          'idempotencyKey': key,
+        },
+      ),
+    );
     return appointmentFromJson(asMap(json['appointment'] ?? json));
   }
 
@@ -418,23 +827,30 @@ class ApiRepositories {
     bool checkInImmediately = true,
   }) async {
     final key = newIdempotencyKey('walk-in');
-    return asMap(await client.postJson(
-      ApiPaths.walkIn,
-      idempotencyKey: key,
-      body: {
-        'patientId': patientId,
-        'practitionerId': practitionerId,
-        'facilityId': facilityId,
-        'checkInImmediately': checkInImmediately,
-        'idempotencyKey': key,
-      },
-    ),);
+    return asMap(
+      await client.postJson(
+        ApiPaths.walkIn,
+        idempotencyKey: key,
+        body: {
+          'patientId': patientId,
+          'practitionerId': practitionerId,
+          'facilityId': facilityId,
+          'checkInImmediately': checkInImmediately,
+          'idempotencyKey': key,
+        },
+      ),
+    );
   }
 
-  Future<void> appointmentAction(String id, String action,
-      [Map<String, dynamic>? body,]) async {
-    await client.postJson('${ApiPaths.appointments}/$id/$action',
-        body: body ?? const {},);
+  Future<void> appointmentAction(
+    String id,
+    String action, [
+    Map<String, dynamic>? body,
+  ]) async {
+    await client.postJson(
+      '${ApiPaths.appointments}/$id/$action',
+      body: body ?? const {},
+    );
   }
 
   Future<void> reschedule(
@@ -451,9 +867,12 @@ class ApiRepositories {
 
   // Queues ----------------------------------------------------------
   Future<List<QueueEntry>> queueEntries({String? facilityId}) async {
-    final json = await client.getJson(ApiPaths.queues, query: {
-      if (facilityId != null) 'facilityId': facilityId,
-    },);
+    final json = await client.getJson(
+      ApiPaths.queues,
+      query: {
+        if (facilityId != null) 'facilityId': facilityId,
+      },
+    );
     final entries = <QueueEntry>[];
     for (final queue in asMapList(json)) {
       final queueId = _s(queue, ['id']);
@@ -462,8 +881,14 @@ class ApiRepositories {
       final rawEntries = queue['entries'];
       if (rawEntries is List) {
         for (final e in asMapList(rawEntries)) {
-          entries.add(queueEntryFromJson(e,
-              queueId: queueId, practitionerName: practitioner, room: room,),);
+          entries.add(
+            queueEntryFromJson(
+              e,
+              queueId: queueId,
+              practitionerName: practitioner,
+              room: room,
+            ),
+          );
         }
       } else if (queue['tokenNumber'] != null) {
         entries.add(queueEntryFromJson(queue));
@@ -474,9 +899,14 @@ class ApiRepositories {
   }
 
   Future<Map<String, dynamic>> queueDisplay({String? facilityId}) async =>
-      asMap(await client.getJson(ApiPaths.queueDisplay, query: {
-        if (facilityId != null) 'facilityId': facilityId,
-      },),);
+      asMap(
+        await client.getJson(
+          ApiPaths.queueDisplay,
+          query: {
+            if (facilityId != null) 'facilityId': facilityId,
+          },
+        ),
+      );
 
   Future<void> callNext(String queueId) async {
     await client
@@ -484,8 +914,10 @@ class ApiRepositories {
   }
 
   Future<void> queueEntryAction(String entryId, String action) async {
-    await client.postJson('${ApiPaths.queues}/entries/$entryId/$action',
-        body: const {},);
+    await client.postJson(
+      '${ApiPaths.queues}/entries/$entryId/$action',
+      body: const {},
+    );
   }
 
   // Encounters / notes / vitals --------------------------------------
@@ -494,11 +926,16 @@ class ApiRepositories {
     String? queueEntryId,
     String? chiefComplaint,
   }) async =>
-      asMap(await client.postJson(ApiPaths.encounters, body: {
-        if (appointmentId != null) 'appointmentId': appointmentId,
-        if (queueEntryId != null) 'queueEntryId': queueEntryId,
-        if (chiefComplaint != null) 'chiefComplaint': chiefComplaint,
-      },),);
+      asMap(
+        await client.postJson(
+          ApiPaths.encounters,
+          body: {
+            if (appointmentId != null) 'appointmentId': appointmentId,
+            if (queueEntryId != null) 'queueEntryId': queueEntryId,
+            if (chiefComplaint != null) 'chiefComplaint': chiefComplaint,
+          },
+        ),
+      );
 
   Future<Map<String, dynamic>> encounter(String id) async =>
       asMap(await client.getJson('${ApiPaths.encounters}/$id'));
@@ -508,35 +945,48 @@ class ApiRepositories {
     required int version,
     required Map<String, dynamic> content,
   }) async =>
-      asMap(await client.patchJson(
-        '${ApiPaths.encounters}/$encounterId/note',
-        body: {'version': version, 'content': content},
-      ),);
+      asMap(
+        await client.patchJson(
+          '${ApiPaths.encounters}/$encounterId/note',
+          body: {'version': version, 'content': content},
+        ),
+      );
 
   Future<Map<String, dynamic>> signNote(String encounterId) async => asMap(
-      await client.postJson('${ApiPaths.encounters}/$encounterId/note/sign',
-          body: const {},),);
+        await client.postJson(
+          '${ApiPaths.encounters}/$encounterId/note/sign',
+          body: const {},
+        ),
+      );
 
   Future<Map<String, dynamic>> amendNote(
     String encounterId, {
     required String reason,
     required Map<String, dynamic> content,
   }) async =>
-      asMap(await client.postJson(
-        '${ApiPaths.encounters}/$encounterId/note/amend',
-        body: {'reason': reason, 'content': content},
-      ),);
+      asMap(
+        await client.postJson(
+          '${ApiPaths.encounters}/$encounterId/note/amend',
+          body: {'reason': reason, 'content': content},
+        ),
+      );
 
   Future<Map<String, dynamic>> recordVitals(
     String encounterId,
     Map<String, dynamic> vitals,
   ) async =>
-      asMap(await client.postJson('${ApiPaths.encounters}/$encounterId/vitals',
-          body: vitals,),);
+      asMap(
+        await client.postJson(
+          '${ApiPaths.encounters}/$encounterId/vitals',
+          body: vitals,
+        ),
+      );
 
   Future<void> completeEncounter(String encounterId) async {
-    await client.postJson('${ApiPaths.encounters}/$encounterId/complete',
-        body: const {},);
+    await client.postJson(
+      '${ApiPaths.encounters}/$encounterId/complete',
+      body: const {},
+    );
   }
 
   // Prescriptions -----------------------------------------------------
@@ -547,32 +997,42 @@ class ApiRepositories {
     String? followUpDate,
     bool confirmAllergyWarning = false,
   }) async =>
-      asMap(await client.postJson(ApiPaths.prescriptions, body: {
-        'encounterId': encounterId,
-        'items': [
-          for (final item in items)
-            {
-              'medicineName': item.name,
-              if (item.strength.isNotEmpty) 'strength': item.strength,
-              'dose': '1 tablet',
-              'route': 'oral',
-              'frequencyCode': item.frequency,
-              'durationDays': item.durationDays,
-              'quantity': item.quantity,
-              if (item.instruction.isNotEmpty) 'instructions': item.instruction,
-            },
-        ],
-        if (advice != null) 'advice': advice,
-        if (followUpDate != null) 'followUpDate': followUpDate,
-        'confirmAllergyWarning': confirmAllergyWarning,
-      },),);
+      asMap(
+        await client.postJson(
+          ApiPaths.prescriptions,
+          body: {
+            'encounterId': encounterId,
+            'items': [
+              for (final item in items)
+                {
+                  'medicineName': item.name,
+                  if (item.strength.isNotEmpty) 'strength': item.strength,
+                  'dose': '1 tablet',
+                  'route': 'oral',
+                  'frequencyCode': item.frequency,
+                  'durationDays': item.durationDays,
+                  'quantity': item.quantity,
+                  if (item.instruction.isNotEmpty)
+                    'instructions': item.instruction,
+                },
+            ],
+            if (advice != null) 'advice': advice,
+            if (followUpDate != null) 'followUpDate': followUpDate,
+            'confirmAllergyWarning': confirmAllergyWarning,
+          },
+        ),
+      );
 
   Future<Map<String, dynamic>> signPrescription(
     String id, {
     bool confirmAllergyWarning = false,
   }) async =>
-      asMap(await client.postJson('${ApiPaths.prescriptions}/$id/sign',
-          body: {'confirmAllergyWarning': confirmAllergyWarning},),);
+      asMap(
+        await client.postJson(
+          '${ApiPaths.prescriptions}/$id/sign',
+          body: {'confirmAllergyWarning': confirmAllergyWarning},
+        ),
+      );
 
   Future<Map<String, dynamic>> prescriptionPrintData(String id) async =>
       asMap(await client.getJson('${ApiPaths.prescriptions}/$id/print-data'));
@@ -581,8 +1041,13 @@ class ApiRepositories {
   Future<List<Map<String, dynamic>>> diagnosticCatalog() async =>
       asMapList(await client.getJson(ApiPaths.diagnosticCatalog));
 
-  Future<List<DiagnosticOrder>> diagnosticOrders() async {
-    final json = await client.getJson(ApiPaths.diagnosticOrders);
+  Future<List<DiagnosticOrder>> diagnosticOrders({String? patientId}) async {
+    final json = await client.getJson(
+      ApiPaths.diagnosticOrders,
+      query: {
+        if (patientId != null) 'patientId': patientId,
+      },
+    );
     return [
       for (final order in asMapList(json)) ...diagnosticOrdersFromJson(order),
     ];
@@ -594,21 +1059,30 @@ class ApiRepositories {
     String? facilityId,
     required List<String> catalogItemIds,
   }) async =>
-      asMap(await client.postJson(ApiPaths.diagnosticOrders, body: {
-        if (encounterId != null) 'encounterId': encounterId,
-        if (patientId != null) 'patientId': patientId,
-        if (facilityId != null) 'facilityId': facilityId,
-        'catalogItemIds': catalogItemIds,
-      },),);
+      asMap(
+        await client.postJson(
+          ApiPaths.diagnosticOrders,
+          body: {
+            if (encounterId != null) 'encounterId': encounterId,
+            if (patientId != null) 'patientId': patientId,
+            if (facilityId != null) 'facilityId': facilityId,
+            'catalogItemIds': catalogItemIds,
+          },
+        ),
+      );
 
   Future<void> collectSpecimen(String itemId, String specimenId) async {
-    await client.postJson('/diagnostics/order-items/$itemId/collect',
-        body: {'specimenId': specimenId},);
+    await client.postJson(
+      '/diagnostics/order-items/$itemId/collect',
+      body: {'specimenId': specimenId},
+    );
   }
 
   Future<void> startProcessing(String itemId) async {
-    await client.postJson('/diagnostics/order-items/$itemId/processing',
-        body: const {},);
+    await client.postJson(
+      '/diagnostics/order-items/$itemId/processing',
+      body: const {},
+    );
   }
 
   Future<Map<String, dynamic>> enterResult(
@@ -617,14 +1091,16 @@ class ApiRepositories {
     String? unit,
     String flag = 'normal',
   }) async =>
-      asMap(await client.postJson(
-        '/diagnostics/order-items/$itemId/result',
-        body: {
-          'value': value,
-          if (unit != null) 'unit': unit,
-          'flag': flag,
-        },
-      ),);
+      asMap(
+        await client.postJson(
+          '/diagnostics/order-items/$itemId/result',
+          body: {
+            'value': value,
+            if (unit != null) 'unit': unit,
+            'flag': flag,
+          },
+        ),
+      );
 
   Future<void> authorizeResult(String resultId) async {
     await client
@@ -635,12 +1111,19 @@ class ApiRepositories {
   Future<List<Map<String, dynamic>>> billingServices() async =>
       asMapList(await client.getJson(ApiPaths.billingServices));
 
-  Future<List<Invoice>> invoices({String? facilityId}) async {
-    final json = await client.getJson(ApiPaths.invoices, query: {
-      if (facilityId != null) 'facilityId': facilityId,
-      'page': '1',
-      'pageSize': '50',
-    },);
+  Future<List<Invoice>> invoices({
+    String? facilityId,
+    String? patientId,
+  }) async {
+    final json = await client.getJson(
+      ApiPaths.invoices,
+      query: {
+        if (facilityId != null) 'facilityId': facilityId,
+        if (patientId != null) 'patientId': patientId,
+        'page': '1',
+        'pageSize': '50',
+      },
+    );
     return [for (final i in asMapList(json)) invoiceFromJson(i)];
   }
 
@@ -653,15 +1136,20 @@ class ApiRepositories {
     bool includeDiagnosticCharges = false,
     bool issueImmediately = true,
   }) async {
-    final json = asMap(await client.postJson(ApiPaths.invoices, body: {
-      'facilityId': facilityId,
-      'patientId': patientId,
-      if (encounterId != null) 'encounterId': encounterId,
-      'lines': lines,
-      'includeConsultationCharge': includeConsultationCharge,
-      'includeDiagnosticCharges': includeDiagnosticCharges,
-      'issueImmediately': issueImmediately,
-    },),);
+    final json = asMap(
+      await client.postJson(
+        ApiPaths.invoices,
+        body: {
+          'facilityId': facilityId,
+          'patientId': patientId,
+          if (encounterId != null) 'encounterId': encounterId,
+          'lines': lines,
+          'includeConsultationCharge': includeConsultationCharge,
+          'includeDiagnosticCharges': includeDiagnosticCharges,
+          'issueImmediately': issueImmediately,
+        },
+      ),
+    );
     return invoiceFromJson(asMap(json['invoice'] ?? json));
   }
 
@@ -677,16 +1165,18 @@ class ApiRepositories {
     String? idempotencyKey,
   }) async {
     final key = idempotencyKey ?? newIdempotencyKey('payment');
-    return asMap(await client.postJson(
-      '${ApiPaths.invoices}/$invoiceId/payments',
-      idempotencyKey: key,
-      body: {
-        'method': method,
-        'amountMinor': amountMinor,
-        if (reference != null) 'reference': reference,
-        'idempotencyKey': key,
-      },
-    ),);
+    return asMap(
+      await client.postJson(
+        '${ApiPaths.invoices}/$invoiceId/payments',
+        idempotencyKey: key,
+        body: {
+          'method': method,
+          'amountMinor': amountMinor,
+          if (reference != null) 'reference': reference,
+          'idempotencyKey': key,
+        },
+      ),
+    );
   }
 
   Future<Map<String, dynamic>> requestRefund(
@@ -694,23 +1184,124 @@ class ApiRepositories {
     required int amountMinor,
     required String reason,
   }) async =>
-      asMap(await client.postJson('${ApiPaths.invoices}/$invoiceId/refunds',
-          body: {'amountMinor': amountMinor, 'reason': reason},),);
+      asMap(
+        await client.postJson(
+          '${ApiPaths.invoices}/$invoiceId/refunds',
+          body: {'amountMinor': amountMinor, 'reason': reason},
+        ),
+      );
 
   Future<Map<String, dynamic>> receipt(String invoiceId) async =>
       asMap(await client.getJson('${ApiPaths.invoices}/$invoiceId/receipt'));
 
   // Dashboard / reports / staff / notifications ------------------------
-  Future<Map<String, dynamic>> dashboard({String? facilityId}) async =>
-      asMap(await client.getJson(ApiPaths.dashboard, query: {
-        if (facilityId != null) 'facilityId': facilityId,
-      },),);
+  /// Backend dashboardQuerySchema requires facilityId; [date]
+  /// (yyyy-MM-dd, facility-local) defaults to facility today.
+  Future<Map<String, dynamic>> dashboard({
+    String? facilityId,
+    String? date,
+  }) async =>
+      asMap(
+        await client.getJson(
+          ApiPaths.dashboard,
+          query: {
+            if (facilityId != null) 'facilityId': facilityId,
+            if (date != null) 'date': date,
+          },
+        ),
+      );
 
-  Future<Map<String, dynamic>> report(String name,
-          {String? facilityId,}) async =>
-      asMap(await client.getJson('/reports/$name', query: {
-        if (facilityId != null) 'facilityId': facilityId,
-      },),);
+  /// Backend reportQuerySchema requires [from]/[to] (yyyy-MM-dd,
+  /// facility-local); names are revenue, no-show, workload, queue-wait.
+  Future<Map<String, dynamic>> report(
+    String name, {
+    String? facilityId,
+    String? from,
+    String? to,
+  }) async =>
+      asMap(
+        await client.getJson(
+          '/reports/$name',
+          query: {
+            if (facilityId != null) 'facilityId': facilityId,
+            if (from != null) 'from': from,
+            if (to != null) 'to': to,
+          },
+        ),
+      );
+
+  /// One Reports-screen load: today's dashboard KPIs plus the four
+  /// range reports, in parallel. A 403 (no reports.read) is thrown so
+  /// the screen shows its permission state; other single-source
+  /// failures degrade to a partial result named in
+  /// [ReportsData.failedSources]. If every source fails, the first
+  /// error is thrown for the error + retry state.
+  Future<ReportsData> reportsData({
+    required String facilityId,
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final fromText = reportDate(from);
+    final toText = reportDate(to);
+    Future<Map<String, dynamic>> ranged(String name) =>
+        report(name, facilityId: facilityId, from: fromText, to: toText);
+
+    final sources = <String, Future<Map<String, dynamic>>>{
+      'dashboard': dashboard(facilityId: facilityId),
+      'revenue': ranged('revenue'),
+      'no-show': ranged('no-show'),
+      'workload': ranged('workload'),
+      'queue-wait': ranged('queue-wait'),
+    };
+    final results = <String, Map<String, dynamic>>{};
+    final failed = <String>[];
+    Object? firstError;
+    await Future.wait([
+      for (final entry in sources.entries)
+        () async {
+          try {
+            results[entry.key] = await entry.value;
+          } on ApiException catch (error) {
+            if (error.statusCode == 403) rethrow;
+            firstError ??= error;
+            failed.add(entry.key);
+          } catch (error) {
+            firstError ??= error;
+            failed.add(entry.key);
+          }
+        }(),
+    ]);
+    if (results.isEmpty && firstError != null) throw firstError!;
+
+    final revenueJson = results['revenue'];
+    final noShowJson = results['no-show'];
+    final workloadJson = results['workload'];
+    final queueWaitJson = results['queue-wait'];
+    final dashboardJson = results['dashboard'];
+    return ReportsData(
+      from: from,
+      to: to,
+      kpis:
+          dashboardJson == null ? null : DashboardKpis.fromJson(dashboardJson),
+      revenue: revenueJson == null ? null : RevenueReport.fromJson(revenueJson),
+      noShows:
+          noShowJson == null ? const [] : noShowsByPractitioner(noShowJson),
+      totalNoShows:
+          noShowJson == null ? 0 : reportSummaryInt(noShowJson, 'totalNoShows'),
+      workload: workloadJson == null
+          ? const []
+          : workloadByPractitioner(workloadJson),
+      totalConsultations: workloadJson == null
+          ? 0
+          : reportSummaryInt(workloadJson, 'totalConsultations'),
+      queueWait:
+          queueWaitJson == null ? const [] : queueWaitDays(queueWaitJson),
+      totalQueueEntries: queueWaitJson == null
+          ? 0
+          : reportSummaryInt(queueWaitJson, 'totalEntries'),
+      failedSources: failed,
+    );
+  }
 
   Future<List<Map<String, dynamic>>> staff() async =>
       asMapList(await client.getJson(ApiPaths.users));
@@ -721,12 +1312,15 @@ class ApiRepositories {
     required String role,
     String? facilityId,
   }) async {
-    await client.postJson('${ApiPaths.users}/invite', body: {
-      'email': email,
-      'displayName': displayName,
-      'role': role,
-      if (facilityId != null) 'facilityId': facilityId,
-    },);
+    await client.postJson(
+      '${ApiPaths.users}/invite',
+      body: {
+        'email': email,
+        'displayName': displayName,
+        'role': role,
+        if (facilityId != null) 'facilityId': facilityId,
+      },
+    );
   }
 
   Future<List<Map<String, dynamic>>> departments() async =>
@@ -740,10 +1334,26 @@ class ApiRepositories {
           AppNotification.fromJson(n),
       ];
 
+  /// POST /notifications/:id/mark-read (idempotent server-side).
+  Future<AppNotification> markNotificationRead(String id) async =>
+      AppNotification.fromJson(
+        asMap(await client.postJson('${ApiPaths.notifications}/$id/mark-read')),
+      );
+
+  /// POST /notifications/:id/retry — re-queues a failed/suppressed
+  /// notification. Backend requires exports.manage/organization.manage.
+  Future<AppNotification> retryNotification(String id) async =>
+      AppNotification.fromJson(
+        asMap(await client.postJson('${ApiPaths.notifications}/$id/retry')),
+      );
+
   Future<Map<String, dynamic>> notificationPreferences(
-          String patientId,) async =>
-      asMap(await client
-          .getJson('${ApiPaths.notifications}/preferences/$patientId'),);
+    String patientId,
+  ) async =>
+      asMap(
+        await client
+            .getJson('${ApiPaths.notifications}/preferences/$patientId'),
+      );
 
   /// Device-token registration client stub. There is no backend
   /// device-token endpoint and no Firebase project yet, so this is

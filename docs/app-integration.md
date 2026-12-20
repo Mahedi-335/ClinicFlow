@@ -106,7 +106,11 @@ log in local memory mode). For real clinic data use PostgreSQL
 ## Push notifications — honest gap
 
 The in-app notification centre (**More → Notifications**) is wired
-to `GET /notifications`. Real phone push is **not** done: there is
+to `GET /notifications`, with unread dots, mark-read
+(`POST /notifications/:id/mark-read`) and retry on failed items
+(`POST /notifications/:id/retry`, shown only to roles that may retry).
+Demo mode shows clearly labelled local demo notifications where the
+same actions work on-device only. Real phone push is **not** done: there is
 no Firebase project or credentials yet, and this build does not fake
 FCM. To finish it, Mahedi must provide a Firebase project with
 `google-services.json` (and the backend needs a device-token
@@ -123,11 +127,19 @@ dashboard returned "facility not found" for a facility
 registry into `MemoryClinicStore` (organizations, facilities,
 departments, rooms). PostgreSQL mode was unaffected.
 
-Known limit: inviting staff **facility-scoped** currently blocks
-core flows whose routes declare no facility source (for example a
-facility-scoped receptionist cannot register patients, because
-patient creation carries no facility). Invite org-wide until the
-backend guard learns facility context for those routes.
+Facility-scoped invites now work for core flows: org-level routes
+(patient registry, practitioner list, diagnostic catalog,
+notification preferences) accept an optional `facilityId` that
+must match the staff member's grant, and a single-facility grant
+implies its facility when none is sent (see docs/auth.md). The
+app sends its selected facility on patient search/registration,
+and the staff invite form can pick one facility or "All
+facilities" (organization-wide, the default). Remaining limit:
+the patient registry is organization-shared, so scoped staff see
+registry basics organization-wide; facility-partitioned lists
+(billing, encounters, reports, notifications) still need an
+explicit facility id, and administration/exports remain
+organization-wide only.
 
 ## Proof
 

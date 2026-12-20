@@ -134,6 +134,7 @@ class ShellController extends GetxController {
       ? Get.find<SessionController>()
       : null;
   bool get isLive => session?.isLive ?? false;
+  bool get isDemo => session?.isDemo ?? true;
 
   /// Live mode: role comes from the authenticated session.
   void applySessionRole() {

@@ -570,6 +570,8 @@ function mapNotificationFull(row: Row): NotificationFullRecord {
     recipientAddress: strOrNull(row, "recipient_address"),
     critical: row["critical"] === true,
     sentAt: tsOrNull(row, "sent_at"),
+    readAt: tsOrNull(row, "read_at"),
+    readByUserId: strOrNull(row, "read_by_user_id"),
     updatedAt: new Date(row["updated_at"] as string),
   };
 }
@@ -3821,6 +3823,8 @@ export class PgClinicStore implements ClinicStore {
         recipientAddress: "recipient_address",
         critical: "critical",
         sentAt: "sent_at",
+        readAt: "read_at",
+        readByUserId: "read_by_user_id",
         updatedAt: "updated_at",
       },
     );

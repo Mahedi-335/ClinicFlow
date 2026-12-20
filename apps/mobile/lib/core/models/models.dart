@@ -28,6 +28,7 @@ class Patient {
     this.emergencyContact,
     this.version = 1,
     this.dateOfBirth,
+    this.createdAt,
   });
 
   final String id;
@@ -42,6 +43,9 @@ class Patient {
   final String? emergencyContact;
   final int version;
   final String? dateOfBirth;
+
+  /// Registration time from the API (`createdAt`); null in demo data.
+  final DateTime? createdAt;
 
   String get initials {
     final parts = name.trim().split(RegExp(r'\s+'));
@@ -151,14 +155,67 @@ class TimelineEvent {
     required this.subtitle,
     required this.when,
     required this.kind,
+    this.at,
   });
 
   final String title;
   final String subtitle;
   final String when;
 
-  /// appointment | encounter | prescription | invoice | document | result
+  /// appointment | encounter | prescription | invoice | document |
+  /// result | allergy | condition | history | registration
   final String kind;
+
+  /// Sort key for live events; null for demo events (already ordered).
+  final DateTime? at;
+}
+
+/// Patient document metadata. Mirrors the backend `publicDocument`
+/// shape: storage key and original file name are never returned, so
+/// [title] is the display name.
+class PatientDocument {
+  const PatientDocument({
+    required this.id,
+    required this.patientId,
+    required this.documentType,
+    required this.title,
+    required this.mimeType,
+    required this.sizeBytes,
+    this.createdAt,
+    this.isDemo = false,
+  });
+
+  final String id;
+  final String patientId;
+
+  /// prescription | lab_report | imaging | referral | consent |
+  /// identity | other
+  final String documentType;
+  final String title;
+  final String mimeType;
+  final int sizeBytes;
+  final DateTime? createdAt;
+  final bool isDemo;
+
+  String get typeLabel => documentTypeLabel(documentType);
+  String get sizeLabel => formatBytes(sizeBytes);
+  bool get isPdf => mimeType == 'application/pdf';
+}
+
+String documentTypeLabel(String type) => switch (type) {
+      'prescription' => 'Prescription',
+      'lab_report' => 'Lab report',
+      'imaging' => 'Imaging',
+      'referral' => 'Referral',
+      'consent' => 'Consent',
+      'identity' => 'Identity',
+      _ => 'Document',
+    };
+
+String formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
 class MedicationItem {
@@ -201,6 +258,7 @@ class DiagnosticOrder {
     this.itemId = '',
     this.resultId,
     this.patientId = '',
+    this.createdAt,
   });
 
   final String id;
@@ -219,6 +277,9 @@ class DiagnosticOrder {
   final String itemId;
   final String? resultId;
   final String patientId;
+
+  /// Order creation time from the API; null in demo data.
+  final DateTime? createdAt;
 
   DiagnosticOrder copyWith({
     String? status,
@@ -240,6 +301,7 @@ class DiagnosticOrder {
       itemId: itemId,
       resultId: resultId,
       patientId: patientId,
+      createdAt: createdAt,
     );
   }
 }
@@ -263,6 +325,7 @@ class Invoice {
     this.status = 'issued',
     this.patientId = '',
     this.currency = 'BDT',
+    this.createdAt,
   });
 
   final String id;
@@ -278,6 +341,9 @@ class Invoice {
   final String status;
   final String patientId;
   final String currency;
+
+  /// Invoice creation time from the API; null in demo data.
+  final DateTime? createdAt;
 
   int get subtotalMinor =>
       lines.fold<int>(0, (sum, line) => sum + line.amountMinor);
@@ -297,6 +363,7 @@ class Invoice {
       status: status,
       patientId: patientId,
       currency: currency,
+      createdAt: createdAt,
     );
   }
 }

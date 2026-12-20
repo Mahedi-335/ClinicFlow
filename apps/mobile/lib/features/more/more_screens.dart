@@ -1,19 +1,23 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../app/theme.dart';
 import '../../core/api/clinicflow_api_client.dart';
-import '../../core/models/models.dart';
+import '../../core/repositories/api_repositories.dart'
+    show AppNotification, dateTimeLabel;
+import '../../core/repositories/repositories.dart' show DemoClinicData;
 import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../appointments/appointments_screen.dart';
+import '../auth/auth_screens.dart' show exitDemoApp, signOutApp;
 import '../billing/billing_screen.dart';
 import '../consultation/doctor_workspace.dart';
 import '../diagnostics/diagnostics_screen.dart';
 import '../queue/queue_screen.dart';
 import '../shell/shell_controller.dart';
+import 'reports_screen.dart';
+
+export 'reports_screen.dart';
 
 typedef _MoreItem = ({
   IconData icon,
@@ -121,7 +125,7 @@ class MoreScreen extends StatelessWidget {
         title: 'settings'.tr,
         subtitle: shell.isLive
             ? 'Language, profile, sign out'
-            : 'Language, profile, demo role',
+            : 'Language, profile, demo role, exit demo',
         accent: ClinicColors.slate,
         soft: ClinicColors.surface,
         onTap: () => Get.to<void>(() => const SettingsScreen()),
@@ -468,419 +472,6 @@ class _PushedBilling extends StatelessWidget {
       children: const [BillingScreen()],
     );
   }
-}
-
-class ReportsScreen extends StatelessWidget {
-  const ReportsScreen({super.key, this.embedded = false});
-
-  /// True when shown as a shell tab (shell already provides header/nav);
-  /// a nested Scaffold/ListView there crashes layout.
-  final bool embedded;
-
-  @override
-  Widget build(BuildContext context) {
-    final role = Get.find<ShellController>().role.value;
-    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    final content = <Widget>[
-      if (embedded) ...[
-        SlimTitle(
-          title: 'reports'.tr,
-          subtitle: 'Demo aggregates · export jobs in live app',
-        ),
-        const SizedBox(height: Space.lg),
-      ],
-      if (!role.canReports)
-        StateView.permission()
-      else ...[
-        EqualMetricRow(
-          left: MetricCard(
-            label: 'revenue_today'.tr,
-            value: formatMoney(1845000),
-            icon: Icons.payments_rounded,
-            accent: ClinicColors.green,
-            soft: ClinicColors.greenSoft,
-            trend: const [0.25, 0.42, 0.38, 0.6, 0.74, 0.9],
-          ),
-          right: MetricCard(
-            label: 'outstanding'.tr,
-            value: formatMoney(326000),
-            icon: Icons.account_balance_wallet_rounded,
-            accent: ClinicColors.red,
-            soft: ClinicColors.redSoft,
-            trend: const [0.85, 0.72, 0.66, 0.52, 0.44, 0.3],
-          ),
-        ),
-        const SizedBox(height: Space.md),
-        EqualMetricRow(
-          left: MetricCard(
-            label: 'no_show_rate'.tr,
-            value: '8%',
-            icon: Icons.person_off_rounded,
-            accent: ClinicColors.amber,
-            soft: ClinicColors.amberSoft,
-            trend: const [0.6, 0.5, 0.55, 0.42, 0.36, 0.3],
-          ),
-          right: MetricCard(
-            label: 'avg_wait'.tr,
-            value: '14 min',
-            icon: Icons.timer_rounded,
-            accent: ClinicColors.blue,
-            soft: ClinicColors.blueSoft,
-            trend: const [0.7, 0.62, 0.58, 0.48, 0.4, 0.34],
-          ),
-        ),
-        const SizedBox(height: Space.xl),
-        SectionHeader(
-          title: 'appointments_week'.tr,
-          subtitle: 'Completed visits per day · peak highlighted',
-        ),
-        const SizedBox(height: Space.md),
-        PremiumCard(
-          padding: const EdgeInsets.all(Space.xl),
-          child: Semantics(
-            label:
-                'Appointments this week: Saturday 18, Sunday 24, Monday 21, Tuesday 27, Wednesday 24, Thursday 12, Friday 9',
-            child: SizedBox(
-              height: 196,
-              child: CustomPaint(
-                painter: _BarChartPainter(
-                  values: const [18, 24, 21, 27, 24, 12, 9],
-                  labels: const [
-                    'Sat',
-                    'Sun',
-                    'Mon',
-                    'Tue',
-                    'Wed',
-                    'Thu',
-                    'Fri',
-                  ],
-                ),
-                size: Size.infinite,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: Space.xl),
-        SectionHeader(title: 'queue_by_status'.tr),
-        const SizedBox(height: Space.md),
-        PremiumCard(
-          padding: const EdgeInsets.all(Space.xl),
-          child: Semantics(
-            label:
-                'Queue by status: completed 15, waiting 6, in consultation 3',
-            child: largeText
-                ? Column(
-                    children: [
-                      const _Donut(),
-                      const SizedBox(height: Space.lg),
-                      const _DonutLegend(),
-                    ],
-                  )
-                : const Row(
-                    children: [
-                      _Donut(),
-                      SizedBox(width: Space.xl),
-                      Expanded(child: _DonutLegend()),
-                    ],
-                  ),
-          ),
-        ),
-        const SizedBox(height: Space.lg),
-        OutlinedButton.icon(
-          onPressed: () =>
-              showClinicSnack('Report export job is wired in Phase 9.'),
-          icon: const Icon(Icons.download_rounded),
-          label: Text(
-            'export_report'.tr,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    ];
-    if (embedded) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: content,
-      );
-    }
-    return ClinicPage(
-      title: 'reports'.tr,
-      subtitle: 'Demo aggregates · export jobs in live app',
-      children: content,
-    );
-  }
-}
-
-class _Donut extends StatelessWidget {
-  const _Donut();
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 132,
-      height: 132,
-      child: CustomPaint(
-        painter: _DonutPainter(
-          values: const [15, 6, 3],
-          colors: const [
-            ClinicColors.green,
-            ClinicColors.blue,
-            ClinicColors.amber,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DonutLegend extends StatelessWidget {
-  const _DonutLegend();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _LegendRow(
-          color: ClinicColors.green,
-          label: 'Completed',
-          value: '15',
-          percent: '63%',
-        ),
-        _LegendRow(
-          color: ClinicColors.blue,
-          label: 'Waiting',
-          value: '6',
-          percent: '25%',
-        ),
-        _LegendRow(
-          color: ClinicColors.amber,
-          label: 'In consultation',
-          value: '3',
-          percent: '13%',
-        ),
-      ],
-    );
-  }
-}
-
-class _LegendRow extends StatelessWidget {
-  const _LegendRow({
-    required this.color,
-    required this.label,
-    required this.value,
-    required this.percent,
-  });
-
-  final Color color;
-  final String label;
-  final String value;
-  final String percent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(color: color.withValues(alpha: 0.4), blurRadius: 6),
-              ],
-            ),
-          ),
-          const SizedBox(width: Space.sm),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: ClinicColors.ink,
-              ),
-            ),
-          ),
-          Text(
-            value,
-            style: const TextStyle(
-              fontWeight: FontWeight.w800,
-              color: ClinicColors.ink,
-            ),
-          ),
-          const SizedBox(width: Space.sm),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(Radii.pill),
-            ),
-            child: Text(
-              percent,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: color,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BarChartPainter extends CustomPainter {
-  _BarChartPainter({required this.values, required this.labels});
-
-  final List<double> values;
-  final List<String> labels;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final maxValue = values.reduce(math.max);
-    final chartHeight = size.height - 36;
-    final slot = size.width / values.length;
-    final barWidth = math.min(34.0, slot * 0.55);
-    final gridPaint = Paint()
-      ..color = ClinicColors.cardBorder.withValues(alpha: 0.7)
-      ..strokeWidth = 1;
-    for (var i = 0; i <= 3; i++) {
-      final y = chartHeight * i / 3;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-    for (var i = 0; i < values.length; i++) {
-      final isPeak = values[i] == maxValue;
-      final height = chartHeight * (values[i] / maxValue) * 0.88;
-      final x = slot * i + (slot - barWidth) / 2;
-      final rect = RRect.fromRectAndCorners(
-        Rect.fromLTWH(x, chartHeight - height, barWidth, height),
-        topLeft: const Radius.circular(10),
-        topRight: const Radius.circular(10),
-        bottomLeft: const Radius.circular(4),
-        bottomRight: const Radius.circular(4),
-      );
-      canvas.drawRRect(
-        rect,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: isPeak
-                ? const [Color(0xFFF5C15C), ClinicColors.amber]
-                : const [ClinicColors.mint, ClinicColors.tealDark],
-          ).createShader(rect.outerRect),
-      );
-      final valuePainter = TextPainter(
-        text: TextSpan(
-          text: values[i].toInt().toString(),
-          style: TextStyle(
-            color: isPeak ? ClinicColors.amber : ClinicColors.ink,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      valuePainter.paint(
-        canvas,
-        Offset(
-          slot * i + (slot - valuePainter.width) / 2,
-          chartHeight - height - 19,
-        ),
-      );
-      final labelPainter = TextPainter(
-        text: TextSpan(
-          text: labels[i],
-          style: TextStyle(
-            color: isPeak ? ClinicColors.ink : ClinicColors.slate,
-            fontSize: 11,
-            fontWeight: isPeak ? FontWeight.w800 : FontWeight.w500,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      labelPainter.paint(
-        canvas,
-        Offset(slot * i + (slot - labelPainter.width) / 2, chartHeight + 9),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BarChartPainter oldDelegate) =>
-      oldDelegate.values != values;
-}
-
-class _DonutPainter extends CustomPainter {
-  _DonutPainter({required this.values, required this.colors});
-
-  final List<double> values;
-  final List<Color> colors;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final total = values.fold<double>(0, (sum, v) => sum + v);
-    final rect = Offset.zero & size;
-    var start = -math.pi / 2;
-    for (var i = 0; i < values.length; i++) {
-      final sweep = (values[i] / total) * math.pi * 2;
-      canvas.drawArc(
-        rect.deflate(15),
-        start,
-        sweep * 0.94,
-        false,
-        Paint()
-          ..color = colors[i]
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 23
-          ..strokeCap = StrokeCap.round,
-      );
-      start += sweep;
-    }
-    final painter = TextPainter(
-      text: TextSpan(
-        children: [
-          TextSpan(
-            text: '${total.toInt()}\n',
-            style: const TextStyle(
-              color: ClinicColors.ink,
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
-              height: 1.05,
-            ),
-          ),
-          const TextSpan(
-            text: 'patients',
-            style: TextStyle(
-              color: ClinicColors.slate,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-      textAlign: TextAlign.center,
-      textDirection: TextDirection.ltr,
-    )..layout();
-    painter.paint(
-      canvas,
-      Offset(
-        (size.width - painter.width) / 2,
-        (size.height - painter.height) / 2,
-      ),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _DonutPainter oldDelegate) =>
-      oldDelegate.values != values;
 }
 
 class StaffScreen extends StatelessWidget {
@@ -1243,6 +834,17 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: Space.lg),
+          // The one exit-demo place in the app.
+          OutlinedButton.icon(
+            onPressed: exitDemoApp,
+            icon: const Icon(Icons.logout_rounded),
+            label: Text(
+              'exit_demo'.tr,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
         const SizedBox(height: Space.xl),
         const OfflineBanner(),
@@ -1293,6 +895,19 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
         ),
+        if (shell.isLive) ...[
+          const SizedBox(height: Space.lg),
+          // The one sign-out place in the app (same slot as Exit demo).
+          OutlinedButton.icon(
+            onPressed: signOutApp,
+            icon: const Icon(Icons.logout_rounded),
+            label: Text(
+              'sign_out'.tr,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1498,114 +1113,319 @@ class _RoleChip extends StatelessWidget {
   }
 }
 
-class NotificationsScreen extends StatelessWidget {
+/// Notification centre: one simple list. Unread items carry a dot
+/// and bold title; tapping an item (or "Mark read") marks it read,
+/// and failed/suppressed items can be re-queued with Retry when the
+/// role may do that (backend: exports.manage / organization.manage).
+/// Demo mode uses clearly labelled local demo notifications and the
+/// same actions mutate only the demo list on this device.
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  final _busy = <String>{};
+  List<AppNotification> _demoItems = const [];
+
+  ClinicData get _data => Get.find<ClinicData>();
+  bool get _isLive => _data.isLive;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isLive) {
+      // Fresh list each time the centre opens; errors land in
+      // ClinicData.notificationsError for the error state below.
+      _data.refreshNotifications();
+    } else {
+      _demoItems = DemoClinicData.instance.demoNotifications();
+    }
+  }
+
+  bool get _canRetry =>
+      !_isLive ||
+      _data.session.canAny(['exports.manage', 'organization.manage']);
+
+  Future<void> _markRead(AppNotification item) async {
+    if (!item.isUnread || _busy.contains(item.id)) return;
+    if (!_isLive) {
+      DemoClinicData.instance.markDemoNotificationRead(item.id);
+      setState(
+        () => _demoItems = DemoClinicData.instance.demoNotifications(),
+      );
+      return;
+    }
+    setState(() => _busy.add(item.id));
+    try {
+      await _data.markNotificationRead(item.id);
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+    } finally {
+      if (mounted) setState(() => _busy.remove(item.id));
+    }
+  }
+
+  Future<void> _retry(AppNotification item) async {
+    if (!item.canRetry || _busy.contains(item.id)) return;
+    if (!_isLive) {
+      DemoClinicData.instance.retryDemoNotification(item.id);
+      setState(
+        () => _demoItems = DemoClinicData.instance.demoNotifications(),
+      );
+      showClinicSnack('notification_retry_queued'.tr);
+      return;
+    }
+    setState(() => _busy.add(item.id));
+    try {
+      await _data.retryNotification(item.id);
+      showClinicSnack('notification_retry_queued'.tr);
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+    } finally {
+      if (mounted) setState(() => _busy.remove(item.id));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final data = Get.find<ClinicData>();
     return ClinicPage(
       title: 'notifications'.tr,
-      subtitle: data.isLive
-          ? 'Queue, reminder and result notifications'
-          : 'Demo notification centre',
+      subtitle: _isLive ? 'notifications_sub'.tr : 'demo_notifications_sub'.tr,
       children: [
-        if (!data.isLive)
-          StateView.empty(title: 'No notifications in demo mode')
-        else
+        if (!_isLive) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: StatusChip(
+              label: 'demo_data'.tr,
+              icon: Icons.science_rounded,
+              color: ClinicColors.amber,
+              soft: ClinicColors.amberSoft,
+            ),
+          ),
+          const SizedBox(height: Space.md),
+          _list(_demoItems),
+        ] else
           Obx(() {
-            final items = data.notifications.toList();
-            if (items.isEmpty) {
-              return StateView.empty(title: 'No notifications yet');
+            final items = _data.notifications.toList();
+            final error = _data.notificationsError.value;
+            if (items.isEmpty && _data.notificationsLoading.value) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: Space.xxl),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (items.isEmpty && error != null) {
+              return StateView(
+                icon: Icons.cloud_off_rounded,
+                title: 'could_not_load_notifications'.tr,
+                message: error,
+                actionLabel: 'retry'.tr,
+                onAction: _data.refreshNotifications,
+              );
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _SummaryStrip(
-                  icon: Icons.notifications_rounded,
-                  value: '${items.length}',
-                  label: 'notifications · queue, reminders, results',
-                ),
-                const SizedBox(height: Space.lg),
-                for (var i = 0; i < items.length; i++) ...[
-                  AnimatedEntrance(
-                    delay: Duration(milliseconds: 50 * i),
-                    child: PremiumCard(
-                      padding: const EdgeInsets.all(Space.lg),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              gradient: heroGradient,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: const Icon(
-                              Icons.notifications_rounded,
-                              color: ClinicColors.mint,
-                            ),
-                          ),
-                          const SizedBox(width: Space.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  items[i].title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 15.5,
-                                    color: ClinicColors.ink,
-                                    height: 1.3,
-                                  ),
-                                ),
-                                if (items[i].body.isNotEmpty) ...[
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    items[i].body,
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                ],
-                                const SizedBox(height: Space.sm),
-                                Wrap(
-                                  spacing: Space.sm,
-                                  runSpacing: Space.sm,
-                                  children: [
-                                    StatusChip(
-                                      label: items[i].channel,
-                                      icon: Icons.send_rounded,
-                                      color: ClinicColors.blue,
-                                      soft: ClinicColors.blueSoft,
-                                    ),
-                                    StatusChip(
-                                      label: items[i].status,
-                                      icon: Icons.info_rounded,
-                                      color: ClinicColors.tealDark,
-                                      soft: ClinicColors.tealSoft,
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                if (error != null) ...[
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.cloud_off_rounded,
+                        size: 18,
+                        color: ClinicColors.red,
                       ),
-                    ),
+                      const SizedBox(width: Space.sm),
+                      Expanded(
+                        child: Text(
+                          'could_not_load_notifications'.tr,
+                          style: const TextStyle(
+                            color: ClinicColors.red,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _data.refreshNotifications,
+                        child: Text('retry'.tr),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: Space.md),
+                  const SizedBox(height: Space.sm),
                 ],
+                _list(items),
               ],
             );
           }),
       ],
+    );
+  }
+
+  Widget _list(List<AppNotification> items) {
+    if (items.isEmpty) {
+      return StateView(
+        icon: Icons.notifications_none_rounded,
+        title: 'no_notifications'.tr,
+        message: 'no_notifications_sub'.tr,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final item in items) ...[
+          _NotificationRow(
+            item: item,
+            busy: _busy.contains(item.id),
+            canRetry: _canRetry,
+            onTap: () => _markRead(item),
+            onMarkRead: () => _markRead(item),
+            onRetry: () => _retry(item),
+          ),
+          const SizedBox(height: Space.md),
+        ],
+      ],
+    );
+  }
+}
+
+class _NotificationRow extends StatelessWidget {
+  const _NotificationRow({
+    required this.item,
+    required this.busy,
+    required this.canRetry,
+    required this.onTap,
+    required this.onMarkRead,
+    required this.onRetry,
+  });
+
+  final AppNotification item;
+  final bool busy;
+  final bool canRetry;
+  final VoidCallback onTap;
+  final VoidCallback onMarkRead;
+  final VoidCallback onRetry;
+
+  String get _channelLabel => switch (item.channel) {
+        'sms' => 'SMS',
+        'email' => 'Email',
+        'push' => 'Push',
+        _ => 'In-app',
+      };
+
+  String get _statusLabel {
+    final key = 'notif_status_${item.status}';
+    final label = key.tr;
+    return label == key ? item.status : label;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = item.status == 'failed';
+    final meta = [
+      _channelLabel,
+      _statusLabel,
+      if (item.createdAt != null) dateTimeLabel(item.createdAt),
+    ].join(' · ');
+    return PremiumCard(
+      padding: const EdgeInsets.all(Space.lg),
+      onTap: item.isUnread && !busy ? onTap : null,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Unread dot; read items keep the space so rows align.
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: item.isUnread ? ClinicColors.teal : Colors.transparent,
+              ),
+            ),
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight:
+                        item.isUnread ? FontWeight.w800 : FontWeight.w600,
+                    fontSize: 15.5,
+                    color: ClinicColors.ink,
+                    height: 1.3,
+                  ),
+                ),
+                if (item.body.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    item.body,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+                const SizedBox(height: Space.sm),
+                Text(
+                  meta,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: failed ? ClinicColors.red : ClinicColors.slate,
+                  ),
+                ),
+                if (failed && (item.failureReason?.isNotEmpty ?? false)) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    item.failureReason!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: ClinicColors.red,
+                    ),
+                  ),
+                ],
+                if (item.isUnread || (item.canRetry && canRetry)) ...[
+                  const SizedBox(height: Space.sm),
+                  Wrap(
+                    spacing: Space.sm,
+                    children: [
+                      if (item.isUnread)
+                        OutlinedButton.icon(
+                          onPressed: busy ? null : onMarkRead,
+                          icon: const Icon(Icons.done_rounded, size: 18),
+                          label: Text('mark_read'.tr),
+                        ),
+                      if (item.canRetry && canRetry)
+                        FilledButton.icon(
+                          onPressed: busy ? null : onRetry,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: Text('retry'.tr),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (busy) ...[
+            const SizedBox(width: Space.sm),
+            const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1645,6 +1465,10 @@ class _LiveStaffScreenState extends State<_LiveStaffScreen> {
     final email = TextEditingController();
     final name = TextEditingController();
     var role = 'receptionist';
+    // Null = organization-wide (all facilities), the safe default
+    // only when the admin does not pick a single branch.
+    String? facilityId;
+    final facilities = Get.find<ClinicData>().session.facilities;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1686,6 +1510,33 @@ class _LiveStaffScreenState extends State<_LiveStaffScreen> {
               ],
               onChanged: (value) => role = value ?? role,
             ),
+            if (facilities.isNotEmpty) ...[
+              DropdownButtonFormField<String?>(
+                initialValue: facilityId,
+                decoration: InputDecoration(labelText: 'invite_facility'.tr),
+                items: [
+                  DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('invite_all_facilities'.tr),
+                  ),
+                  for (final facility in facilities)
+                    DropdownMenuItem<String?>(
+                      value: facility.id,
+                      child: Text(facility.name),
+                    ),
+                ],
+                onChanged: (value) => facilityId = value,
+              ),
+              const SizedBox(height: Space.sm),
+              Text(
+                'invite_facility_hint'.tr,
+                style: const TextStyle(
+                  color: ClinicColors.slate,
+                  fontSize: 12.5,
+                  height: 1.35,
+                ),
+              ),
+            ],
           ],
         ),
         actions: [
@@ -1706,6 +1557,7 @@ class _LiveStaffScreenState extends State<_LiveStaffScreen> {
             email: email.text.trim(),
             displayName: name.text.trim(),
             role: role,
+            facilityId: facilityId,
           );
       showClinicSnack('Invitation sent to ${email.text.trim()}.');
       await _load();

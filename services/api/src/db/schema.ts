@@ -1387,6 +1387,8 @@ export const notifications = pgTable(
     critical: boolean("critical").notNull().default(false),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    readByUserId: uuid("read_by_user_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

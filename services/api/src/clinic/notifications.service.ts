@@ -232,6 +232,8 @@ export class NotificationsService {
         recipientAddress,
         critical: input.critical || input.templateCode === "diagnostic_result_critical",
         sentAt: null,
+        readAt: null,
+        readByUserId: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -302,6 +304,45 @@ export class NotificationsService {
     });
   }
 
+  /**
+   * Mark one notification read in the centre. Tenant-scoped (another
+   * organization's id is a 404, never a leak) and gated like reading
+   * the centre (reports.read / exports.manage for its facility).
+   * Idempotent: a second call returns the first read state and does
+   * not write a duplicate audit row.
+   */
+  async markNotificationRead(
+    principal: Principal,
+    notificationId: string,
+    meta: RequestMeta = {},
+  ): Promise<Record<string, unknown>> {
+    return this.store.withTenant(principal.organizationId, async (tx) => {
+      const notification = await tx.findNotification(principal.organizationId, notificationId);
+      if (!notification) throw new ClinicError(404, "notification not found");
+      requireBillingPermission(
+        principal,
+        ["reports.read", "exports.manage"],
+        notification.facilityId,
+      );
+      if (notification.readAt) return this.publicNotification(notification);
+      const updated = await tx.updateNotification(principal.organizationId, notificationId, {
+        readAt: new Date(),
+        readByUserId: principal.userId,
+      });
+      await tx.audit({
+        organizationId: principal.organizationId,
+        facilityId: notification.facilityId,
+        actorUserId: principal.userId,
+        action: "notifications.read",
+        entityType: "notification",
+        entityId: notificationId,
+        ipAddress: meta.ipAddress ?? null,
+        userAgent: meta.userAgent ?? null,
+      });
+      return this.publicNotification(updated ?? notification);
+    });
+  }
+
   async retryNotification(
     principal: Principal,
     notificationId: string,
@@ -337,7 +378,9 @@ export class NotificationsService {
   }
 
   async getPreferences(principal: Principal, patientId: string): Promise<Record<string, unknown>> {
-    requireBillingPermission(principal, ["patients.read", "reports.read"]);
+    requireBillingPermission(principal, ["patients.read", "reports.read"], null, {
+      impliedFacilityScope: true,
+    });
     return this.store.withTenant(principal.organizationId, async (tx) => {
       const patient = await tx.findPatient(principal.organizationId, patientId);
       if (!patient) throw new ClinicError(404, "patient not found");
@@ -352,7 +395,9 @@ export class NotificationsService {
     input: NotificationPreferenceInput,
     meta: RequestMeta = {},
   ): Promise<Record<string, unknown>> {
-    requireBillingPermission(principal, ["patients.update", "reports.read"]);
+    requireBillingPermission(principal, ["patients.update", "reports.read"], null, {
+      impliedFacilityScope: true,
+    });
     return this.store.withTenant(principal.organizationId, async (tx) => {
       const patient = await tx.findPatient(principal.organizationId, patientId);
       if (!patient) throw new ClinicError(404, "patient not found");

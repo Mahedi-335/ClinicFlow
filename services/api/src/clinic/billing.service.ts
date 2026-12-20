@@ -14,7 +14,12 @@ import type {
   ServiceCatalogListQuery,
   ServiceCatalogUpdateInput,
 } from "@clinicflow/shared";
-import { principalHasPermission, type Principal, type RequestMeta } from "../auth/auth.service";
+import {
+  principalHasPermission,
+  principalHasPermissionInScope,
+  type Principal,
+  type RequestMeta,
+} from "../auth/auth.service";
 import { ClinicError } from "./clinic.service";
 import { auditClinical } from "./consultation.service";
 import {
@@ -62,8 +67,18 @@ export function requireBillingPermission(
   principal: Principal,
   permissions: Permission[],
   facilityId?: string | null,
+  options?: { impliedFacilityScope?: boolean },
 ): void {
-  if (!permissions.some((p) => principalHasPermission(principal, p, facilityId))) {
+  // impliedFacilityScope is only for org-level records (patient
+  // notification preferences): a single-facility scoped grant then
+  // applies without an explicit facilityId. Facility-partitioned
+  // callers must pass the entity/query facilityId and leave this off.
+  const ok = permissions.some((p) =>
+    options?.impliedFacilityScope && facilityId == null
+      ? principalHasPermissionInScope(principal, p)
+      : principalHasPermission(principal, p, facilityId),
+  );
+  if (!ok) {
     throw new ClinicError(403, `missing permission: one of ${permissions.join(", ")}`);
   }
 }
@@ -1066,6 +1081,8 @@ export class BillingService {
               : null,
         critical: false,
         sentAt: null,
+        readAt: null,
+        readByUserId: null,
         createdAt: now,
         updatedAt: now,
       });

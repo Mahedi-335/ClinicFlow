@@ -18,7 +18,11 @@ import {
   type PractitionerExceptionInput,
   type PractitionerUpdateInput,
 } from "@clinicflow/shared";
-import { principalHasPermission, type Principal, type RequestMeta } from "../auth/auth.service";
+import {
+  principalHasPermissionInScope,
+  type Principal,
+  type RequestMeta,
+} from "../auth/auth.service";
 import { StorageUnavailableError, type DocumentStorage } from "./storage";
 import {
   ClinicStoreConflict,
@@ -277,7 +281,7 @@ export class ClinicService {
   /** Clinical fields need encounters.read; receptionist/billing and
    *  clinic administrators deliberately do not have it. */
   private canSeeClinical(principal: Principal): boolean {
-    return principalHasPermission(principal, "encounters.read");
+    return principalHasPermissionInScope(principal, "encounters.read");
   }
 
   private async requirePatient(
@@ -395,6 +399,7 @@ export class ClinicService {
         after: {
           patientNumber: patient.patientNumber,
           duplicateConfirmed: candidates.length > 0,
+          facilityId: input.facilityId ?? null,
         },
         ipAddress: meta.ipAddress,
         userAgent: meta.userAgent,
@@ -735,15 +740,15 @@ export class ClinicService {
 
   private canUploadDocument(principal: Principal): boolean {
     return (
-      principalHasPermission(principal, "patients.update") ||
-      principalHasPermission(principal, "encounters.create")
+      principalHasPermissionInScope(principal, "patients.update") ||
+      principalHasPermissionInScope(principal, "encounters.create")
     );
   }
 
   private canDownloadDocument(principal: Principal): boolean {
     return (
-      principalHasPermission(principal, "encounters.read") ||
-      principalHasPermission(principal, "patients.update")
+      principalHasPermissionInScope(principal, "encounters.read") ||
+      principalHasPermissionInScope(principal, "patients.update")
     );
   }
 

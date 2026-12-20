@@ -124,17 +124,19 @@ class QueueSocketService {
       _setStatus(QueueConnection.disconnected);
       return;
     }
-    _setStatus(_attempt == 0
-        ? QueueConnection.connecting
-        : QueueConnection.reconnecting,);
+    _setStatus(
+      _attempt == 0 ? QueueConnection.connecting : QueueConnection.reconnecting,
+    );
     try {
       _transport = _factory(config.queueStreamUri(token));
-      _transport!.send(jsonEncode({
-        'type': 'subscribe',
-        'facilityId': _facilityId,
-        if (_queueId != null) 'queueId': _queueId,
-        'audience': _audience,
-      }),);
+      _transport!.send(
+        jsonEncode({
+          'type': 'subscribe',
+          'facilityId': _facilityId,
+          if (_queueId != null) 'queueId': _queueId,
+          'audience': _audience,
+        }),
+      );
       _attempt = 0;
       _setStatus(QueueConnection.connected);
       _subscription = _transport!.messages.listen(
@@ -156,9 +158,11 @@ class QueueSocketService {
     _setStatus(QueueConnection.reconnecting);
     final delay = backoffForAttempt(_attempt);
     _attempt++;
-    unawaited(_sleep(delay).then((_) {
-      if (!_closed) return _open();
-    }),);
+    unawaited(
+      _sleep(delay).then((_) {
+        if (!_closed) return _open();
+      }),
+    );
   }
 
   Future<void> disconnect() async {

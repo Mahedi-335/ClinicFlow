@@ -12,6 +12,7 @@ const coreSql = [
   "0005_appointments_queue.sql",
   "0006_consultation_prescription_diagnostics.sql",
   "0007_billing_notifications_reports.sql",
+  "0008_notification_read_state.sql",
 ]
   .map((f) => readFileSync(path.join(migrationsDir, f), "utf8"))
   .join("\n");
@@ -22,6 +23,7 @@ const rlsSql = [
   "0005_appointments_queue.sql",
   "0006_consultation_prescription_diagnostics.sql",
   "0007_billing_notifications_reports.sql",
+  "0008_notification_read_state.sql",
 ]
   .map((f) => readFileSync(path.join(migrationsDir, f), "utf8"))
   .join("\n");
@@ -42,6 +44,11 @@ describe("database schema migration", () => {
       expect(block, table).toBeDefined();
       expect(block.split(");")[0], table).toContain("organization_id");
     }
+  });
+
+  it("adds notification read state columns", () => {
+    expect(coreSql).toContain("ADD COLUMN read_at timestamptz");
+    expect(coreSql).toContain("ADD COLUMN read_by_user_id uuid");
   });
 
   it("uses integer minor units for money, never float columns", () => {

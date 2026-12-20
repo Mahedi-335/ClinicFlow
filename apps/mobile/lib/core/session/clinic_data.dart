@@ -38,6 +38,11 @@ class ClinicData extends GetxController {
   final diagnosticOrders = <DiagnosticOrder>[].obs;
   final practitioners = <PractitionerOption>[].obs;
   final notifications = <AppNotification>[].obs;
+
+  /// Last notification-centre load error, so the centre can show its
+  /// own error + retry state instead of an empty list.
+  final notificationsError = RxnString();
+  final notificationsLoading = false.obs;
   final dashboard = <String, dynamic>{}.obs;
   final queueDisplay = <String, dynamic>{}.obs;
 
@@ -46,20 +51,52 @@ class ClinicData extends GetxController {
   StreamSubscription<QueueConnection>? _statusSub;
 
   bool get isLive => session.isLive;
+  bool get isDemo => session.isDemo;
   String? get facilityId => session.facilityId;
 
   Future<void> start() async {
-    if (!isLive) return;
+    if (!isLive) {
+      // Demo session: drop any live lists/socket first so no live
+      // patient data can show behind demo screens, then stay
+      // completely offline (demo repositories only).
+      await clearSessionState();
+      return;
+    }
     await _restoreCache();
     await loadAll();
     await _connectSocket();
     await retryPending();
   }
 
+  /// Clear every live list and disconnect the queue socket. Used on
+  /// demo entry/exit and sign-out; demo data lives in
+  /// [DemoClinicData], never here.
+  Future<void> clearSessionState() async {
+    await stop();
+    patients.clear();
+    appointments.clear();
+    queue.clear();
+    invoices.clear();
+    diagnosticOrders.clear();
+    practitioners.clear();
+    notifications.clear();
+    notificationsError.value = null;
+    dashboard.clear();
+    queueDisplay.clear();
+    error.value = null;
+    online.value = true;
+    pendingCount.value = 0;
+    queueConnection.value = QueueConnection.disconnected;
+    loading.value = false;
+  }
+
   Future<void> stop() async {
     await _socketSub?.cancel();
     await _statusSub?.cancel();
+    _socketSub = null;
+    _statusSub = null;
     await _socket?.disconnect();
+    _socket = null;
   }
 
   Future<void> _connectSocket() async {
@@ -75,10 +112,12 @@ class ClinicData extends GetxController {
     });
     _socketSub ??= _socket!.updates.listen((_) {
       // Live queue change: refresh queue + appointments + display.
-      unawaited(_guard(() async {
-        await _loadQueue();
-        await _loadAppointments();
-      }),);
+      unawaited(
+        _guard(() async {
+          await _loadQueue();
+          await _loadAppointments();
+        }),
+      );
     });
     await _socket!.connect(facilityId: facility);
   }
@@ -101,6 +140,8 @@ class ClinicData extends GetxController {
   }
 
   Future<T?> _guard<T>(Future<T> Function() run) async {
+    // Demo: live loaders are no-ops (the API client also hard-blocks).
+    if (!isLive) return null;
     try {
       final result = await run();
       online.value = true;
@@ -145,7 +186,8 @@ class ClinicData extends GetxController {
   }
 
   Future<void> _loadPatients(String query) => _guard(() async {
-        final result = await repositories.searchPatients(query);
+        final result =
+            await repositories.searchPatients(query, facilityId: facilityId);
         patients.assignAll(result);
         await cache.saveJson('patients', [
           for (final p in result)
@@ -201,9 +243,39 @@ class ClinicData extends GetxController {
         practitioners.assignAll(await repositories.practitioners());
       });
 
-  Future<void> _loadNotifications() => _guard(() async {
-        notifications.assignAll(await repositories.notifications());
-      });
+  Future<void> _loadNotifications() async {
+    if (!isLive) return;
+    notificationsLoading.value = true;
+    try {
+      notifications.assignAll(await repositories.notifications());
+      notificationsError.value = null;
+      online.value = true;
+    } on ApiException catch (e) {
+      if (e.isNetwork) online.value = false;
+      notificationsError.value = e.message;
+    } catch (e) {
+      notificationsError.value = '$e';
+    } finally {
+      notificationsLoading.value = false;
+    }
+  }
+
+  Future<void> refreshNotifications() => _loadNotifications();
+
+  void _replaceNotification(AppNotification updated) {
+    final i = notifications.indexWhere((n) => n.id == updated.id);
+    if (i >= 0) notifications[i] = updated;
+  }
+
+  /// Throws [ApiException] so the centre can show the real error;
+  /// the list only changes after the backend confirms.
+  Future<void> markNotificationRead(String id) async {
+    _replaceNotification(await repositories.markNotificationRead(id));
+  }
+
+  Future<void> retryNotification(String id) async {
+    _replaceNotification(await repositories.retryNotification(id));
+  }
 
   Future<void> refreshQueue() => _loadQueue();
   Future<void> refreshAppointments() => _loadAppointments();
@@ -226,6 +298,8 @@ class ClinicData extends GetxController {
   }
 
   Future<void> enqueuePending(Map<String, dynamic> action) async {
+    // Demo actions never queue into the live pending store.
+    if (!isLive) return;
     final actions = await _pending();
     actions.add(action);
     await _savePending(actions);
@@ -244,7 +318,9 @@ class ClinicData extends GetxController {
         switch (action['kind']) {
           case 'check-in':
             await repositories.appointmentAction(
-                '${action['appointmentId']}', 'check-in',);
+              '${action['appointmentId']}',
+              'check-in',
+            );
           case 'payment':
             await repositories.recordPayment(
               '${action['invoiceId']}',

@@ -20,6 +20,31 @@ Future<void> enterApp() async {
   Get.offAll<void>(() => const RoleShell());
 }
 
+/// Explore demo from the login screen, in any build: runtime demo
+/// session, demo data only, no live API calls or tokens. Refused
+/// (stays on login) if a live session is somehow signed in.
+Future<void> enterDemoApp() async {
+  if (!await _session.enterDemo()) return;
+  await enterApp();
+}
+
+/// The one exit-demo place is More > Settings; this returns to the
+/// login screen with demo state cleared. Live login works after.
+Future<void> exitDemoApp() async {
+  await Get.find<ClinicData>().clearSessionState();
+  _session.exitDemo();
+  Get.find<ShellController>().tabIndex.value = 0;
+  Get.offAll<void>(() => const LoginScreen());
+}
+
+/// Live sign-out, same one place (More > Settings).
+Future<void> signOutApp() async {
+  await Get.find<ClinicData>().clearSessionState();
+  await _session.logout();
+  Get.find<ShellController>().tabIndex.value = 0;
+  Get.offAll<void>(() => const LoginScreen());
+}
+
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -510,55 +535,54 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-                  if (!_session.isLive) ...[
-                    const SizedBox(height: 12),
-                    Semantics(
-                      button: true,
-                      label: 'explore_demo'.tr,
-                      child: Material(
-                        color: ClinicColors.amberSoft,
+                  // Explore demo is always offered on login, in any
+                  // build: runtime demo session, demo data only.
+                  const SizedBox(height: 12),
+                  Semantics(
+                    button: true,
+                    label: 'explore_demo'.tr,
+                    child: Material(
+                      color: ClinicColors.amberSoft,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: _busy ? null : enterApp,
-                          child: Container(
-                            height: 52,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color:
-                                    ClinicColors.gold.withValues(alpha: 0.45),
-                              ),
+                        onTap: _busy ? null : enterDemoApp,
+                        child: Container(
+                          height: 52,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: ClinicColors.gold.withValues(alpha: 0.45),
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(
-                                  Icons.play_arrow_rounded,
-                                  size: 20,
-                                  color: ClinicColors.amber,
-                                ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    'explore_demo'.tr,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: ClinicColors.ink,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 20,
+                                color: ClinicColors.amber,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'explore_demo'.tr,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: ClinicColors.ink,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),

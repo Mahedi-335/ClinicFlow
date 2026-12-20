@@ -112,6 +112,17 @@ export class NotificationsController {
     return run(() => this.notifications.getNotification(principal, id));
   }
 
+  @Post(":id/mark-read")
+  @HttpCode(200)
+  markRead(
+    @CurrentPrincipal() principal: Principal,
+    @Param("id") id: string,
+    @Ip() ip: string,
+    @Headers("user-agent") userAgent?: string,
+  ): Promise<unknown> {
+    return run(() => this.notifications.markNotificationRead(principal, id, meta(ip, userAgent)));
+  }
+
   @Post(":id/retry")
   @HttpCode(200)
   retry(

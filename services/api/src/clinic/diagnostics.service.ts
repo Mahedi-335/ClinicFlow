@@ -260,7 +260,9 @@ export class DiagnosticsService {
     input: DiagnosticCatalogCreateInput,
     meta: RequestMeta = {},
   ): Promise<Record<string, unknown>> {
-    requireAnyClinicalPermission(principal, ["diagnostics.order", "facility.manage"]);
+    requireAnyClinicalPermission(principal, ["diagnostics.order", "facility.manage"], null, {
+      impliedFacilityScope: true,
+    });
     return this.store.withTenant(principal.organizationId, async (tx) => {
       const now = new Date();
       const item: DiagnosticCatalogRecord = {
@@ -305,14 +307,19 @@ export class DiagnosticsService {
     principal: Principal,
     query: DiagnosticCatalogListQuery,
   ): Promise<Record<string, unknown>> {
-    requireAnyClinicalPermission(principal, [
-      "diagnostics.order",
-      "diagnostics.result.enter",
-      "diagnostics.result.authorize",
-      "encounters.read",
-      "billing.create",
-      "facility.manage",
-    ]);
+    requireAnyClinicalPermission(
+      principal,
+      [
+        "diagnostics.order",
+        "diagnostics.result.enter",
+        "diagnostics.result.authorize",
+        "encounters.read",
+        "billing.create",
+        "facility.manage",
+      ],
+      null,
+      { impliedFacilityScope: true },
+    );
     return this.store.withTenant(principal.organizationId, async (tx) => {
       const items = await tx.listDiagnosticCatalogItems({
         organizationId: principal.organizationId,
@@ -329,7 +336,9 @@ export class DiagnosticsService {
     input: DiagnosticCatalogUpdateInput,
     meta: RequestMeta = {},
   ): Promise<Record<string, unknown>> {
-    requireAnyClinicalPermission(principal, ["diagnostics.order", "facility.manage"]);
+    requireAnyClinicalPermission(principal, ["diagnostics.order", "facility.manage"], null, {
+      impliedFacilityScope: true,
+    });
     return this.store.withTenant(principal.organizationId, async (tx) => {
       const existing = await tx.findDiagnosticCatalogItem(principal.organizationId, catalogItemId);
       if (!existing) throw new ClinicError(404, "diagnostic catalog item not found");

@@ -10,7 +10,12 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { Permission } from "@clinicflow/shared";
-import { AuthService, principalHasPermission, type Principal } from "./auth.service";
+import {
+  AuthService,
+  principalHasPermission,
+  resolvePermissionScope,
+  type Principal,
+} from "./auth.service";
 import { verifyAccessToken } from "./crypto";
 
 export const REQUIRE_PERMISSION = "clinicflow:require-permission";
@@ -22,6 +27,13 @@ export interface PermissionRequirement {
    *  "params.facilityId" | "params.id" | "body.facilityId" | "query.facilityId".
    *  Omit for org-wide-only routes. */
   facilityFrom?: string;
+  /** Org-level routes only (patient registry, practitioner list):
+   *  the facility id may be omitted, in which case an org-wide
+   *  grant or an unambiguous single-facility scoped grant applies
+   *  (see resolvePermissionScope). A supplied facility id must
+   *  still match a grant. Never set this on facility-partitioned
+   *  routes (appointments, queue, billing, encounters, reports). */
+  facilityOptional?: boolean;
 }
 
 /**
@@ -32,8 +44,13 @@ export interface PermissionRequirement {
 export const RequirePermission = (
   permission: Permission,
   facilityFrom?: string,
+  options?: { facilityOptional?: boolean },
 ): MethodDecorator & ClassDecorator =>
-  SetMetadata(REQUIRE_PERMISSION, { permission, facilityFrom } satisfies PermissionRequirement);
+  SetMetadata(REQUIRE_PERMISSION, {
+    permission,
+    facilityFrom,
+    facilityOptional: options?.facilityOptional,
+  } satisfies PermissionRequirement);
 
 export const CurrentPrincipal = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): Principal => {
@@ -48,6 +65,8 @@ interface RequestLike {
   query?: Record<string, unknown>;
   body?: Record<string, unknown>;
   principal?: Principal;
+  /** Facility the request was authorized for, when resolved. */
+  facilityId?: string | null;
   ip?: string;
 }
 
@@ -95,11 +114,24 @@ export class AuthGuard implements CanActivate {
     );
     if (requirement) {
       const facilityId = readFacilityId(request, requirement.facilityFrom);
-      if (requirement.facilityFrom && !facilityId) {
-        throw new ForbiddenException("facility context is required");
-      }
-      if (!principalHasPermission(principal, requirement.permission, facilityId)) {
-        throw new ForbiddenException(`missing permission: ${requirement.permission}`);
+      if (requirement.facilityFrom && requirement.facilityOptional) {
+        const scope = resolvePermissionScope(principal, requirement.permission, facilityId);
+        if (!scope.allowed) {
+          throw new ForbiddenException(
+            scope.reason === "facility-context-required"
+              ? "facility context is required"
+              : `missing permission: ${requirement.permission}`,
+          );
+        }
+        request.facilityId = scope.facilityId;
+      } else {
+        if (requirement.facilityFrom && !facilityId) {
+          throw new ForbiddenException("facility context is required");
+        }
+        if (!principalHasPermission(principal, requirement.permission, facilityId)) {
+          throw new ForbiddenException(`missing permission: ${requirement.permission}`);
+        }
+        request.facilityId = facilityId;
       }
     }
     return true;

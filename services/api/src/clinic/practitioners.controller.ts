@@ -78,7 +78,7 @@ export class PractitionersController {
   }
 
   @Get()
-  @RequirePermission("patients.read")
+  @RequirePermission("patients.read", "query.facilityId", { facilityOptional: true })
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: Record<string, unknown>,
@@ -90,7 +90,7 @@ export class PractitionersController {
   }
 
   @Get(":id")
-  @RequirePermission("patients.read")
+  @RequirePermission("patients.read", "query.facilityId", { facilityOptional: true })
   get(@CurrentPrincipal() principal: Principal, @Param("id") id: string): Promise<unknown> {
     return run(() => this.clinic.getPractitioner(principal, id));
   }

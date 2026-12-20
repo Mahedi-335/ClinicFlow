@@ -636,6 +636,9 @@ export interface NotificationFullRecord extends NotificationRecord {
   recipientAddress: string | null;
   critical: boolean;
   sentAt: Date | null;
+  /** Notification-centre read state; null = unread. */
+  readAt: Date | null;
+  readByUserId: string | null;
   updatedAt: Date;
 }
 

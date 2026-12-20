@@ -46,6 +46,56 @@ class RoleShell extends GetView<ShellController> {
           child: ListView(
             padding: const EdgeInsets.only(bottom: 110),
             children: [
+              // One slim demo label on every tab; exit lives only in
+              // More > Settings.
+              if (controller.isDemo)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.page,
+                    Space.md,
+                    Space.page,
+                    0,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Space.lg,
+                        vertical: Space.sm,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ClinicColors.amberSoft,
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                        border: Border.all(
+                          color: ClinicColors.gold.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.science_rounded,
+                            size: 16,
+                            color: ClinicColors.amber,
+                          ),
+                          const SizedBox(width: Space.sm),
+                          Flexible(
+                            child: Text(
+                              'demo_banner'.tr,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: ClinicColors.ink,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (offline || pending > 0)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(

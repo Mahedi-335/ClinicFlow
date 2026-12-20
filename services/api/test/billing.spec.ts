@@ -568,6 +568,73 @@ describe("notifications delivery", () => {
     expect((done.attempts as unknown[]).length).toBe(2);
     expect(s.smsAdapter.sent).toHaveLength(1);
   });
+
+  it("marks read once, idempotently, tenant-scoped and permission-gated", async () => {
+    const s = await setup();
+    const created = await s.notifications.createNotification(receptionist(), {
+      facilityId: FACILITY,
+      patientId: s.patientId,
+      channel: "in_app",
+      templateCode: "queue_called",
+      variables: { tokenNumber: "5", roomName: "Room 1" },
+      critical: false,
+    } as never);
+    expect(created.readAt).toBeNull();
+
+    // No reports.read / exports.manage: cannot mark read.
+    await expect(
+      s.notifications.markNotificationRead(doctor(), created.id as string),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    // Another organization's principal: 404, no leak.
+    await expect(
+      s.notifications.markNotificationRead(
+        principal("clinic_administrator", ADMIN2_USER, OTHER_ORG),
+        created.id as string,
+      ),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    const read = await s.notifications.markNotificationRead(admin(), created.id as string);
+    expect(read.readAt).not.toBeNull();
+    expect(read.readByUserId).toBe(ADMIN_USER);
+    // Idempotent: same read state, no second audit row.
+    const again = await s.notifications.markNotificationRead(admin2(), created.id as string);
+    expect(again.readAt).toEqual(read.readAt);
+    expect(again.readByUserId).toBe(ADMIN_USER);
+    const listed = await s.notifications.listNotifications(admin(), {
+      page: 1,
+      pageSize: 20,
+    } as never);
+    const item = (listed.items as Array<Record<string, unknown>>).find((n) => n.id === created.id);
+    expect(item?.readAt).not.toBeNull();
+  });
+
+  it("manual retry re-queues failed, rejects others and non-admins", async () => {
+    const s = await setup();
+    s.smsAdapter.alwaysFail = true;
+    const created = await s.notifications.createNotification(receptionist(), {
+      facilityId: FACILITY,
+      patientId: s.patientId,
+      channel: "sms",
+      templateCode: "appointment_reminder",
+      variables: { date: s.today, time: "10:00" },
+      critical: false,
+    } as never);
+    // Still pending: not retryable.
+    await expect(
+      s.notifications.retryNotification(admin(), created.id as string),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    await s.notifications.processDue(admin(), { limit: 100 } as never);
+    const failed = await s.notifications.getNotification(admin(), created.id as string);
+    expect(failed.status).toBe("failed");
+    // reports.read alone (billing officer) is not enough to retry.
+    await expect(
+      s.notifications.retryNotification(billing(), created.id as string),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    const retried = await s.notifications.retryNotification(admin(), created.id as string);
+    expect(retried.status).toBe("pending");
+    expect(retried.failureReason).toBeNull();
+    expect(retried.attemptCount).toBe(0);
+  });
 });
 
 describe("dashboard, reports, exports, audit, data export", () => {

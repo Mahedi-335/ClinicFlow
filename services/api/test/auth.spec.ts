@@ -257,6 +257,58 @@ describe("invitation, suspension, roles", () => {
     expect(roles[0].permissions).not.toContain("encounters.read");
   });
 
+  it("invite rejects a bogus or other-organization facility id", async () => {
+    const { auth, email, store } = setup();
+    const ownerTokens = await registerOwner(auth);
+    const owner = await principalOf(auth, ownerTokens);
+    // Bogus facility id: 400, and nothing is created or emailed.
+    await expect(
+      auth.inviteUser(owner, {
+        email: "bogus@example.com",
+        displayName: "Bogus Facility",
+        role: "receptionist",
+        facilityId: "99999999-9999-4999-8999-999999999999",
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(email.invites).toHaveLength(0);
+    await expect(store.findUserByEmail("bogus@example.com")).resolves.toBeNull();
+
+    // A real facility of another organization is equally rejected.
+    const otherTokens = await auth.registerOrganization({
+      organizationName: "Other Clinic",
+      organizationSlug: "other-clinic",
+      timezone: "Asia/Dhaka",
+      defaultCurrency: "BDT",
+      defaultLocale: "en",
+      ownerDisplayName: "Other Owner",
+      ownerEmail: "other-owner@example.com",
+      ownerPassword: "correct-horse-10",
+      facility: { name: "Other Chamber", code: "OTHER", type: "single_doctor_chamber" },
+    });
+    const otherFacilities = await store.withTenant(otherTokens.organization.id, (tx) =>
+      tx.listFacilities(otherTokens.organization.id),
+    );
+    await expect(
+      auth.inviteUser(owner, {
+        email: "cross@example.com",
+        displayName: "Cross Org",
+        role: "receptionist",
+        facilityId: otherFacilities[0].id,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(email.invites).toHaveLength(0);
+
+    // Org-wide invite (no facility) still works.
+    const invite = await auth.inviteUser(owner, {
+      email: "orgwide@example.com",
+      displayName: "Org Wide",
+      role: "receptionist",
+      facilityId: null,
+    });
+    expect(invite.status).toBe("invited");
+    expect(email.invites).toHaveLength(1);
+  });
+
   it("owner cannot suspend their own membership", async () => {
     const { auth } = setup();
     const ownerTokens = await registerOwner(auth);

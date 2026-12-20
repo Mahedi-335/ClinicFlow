@@ -92,6 +92,61 @@ export function principalHasPermission(
   );
 }
 
+export type PermissionScope =
+  | { allowed: true; facilityId: string | null }
+  | { allowed: false; reason: "missing-permission" | "facility-context-required" };
+
+/**
+ * Permission check for org-level routes that carry no facility of
+ * their own (patient registry, practitioner list, diagnostic
+ * catalog, notification preferences — records shared by every
+ * facility in the organization, so there is no facility partition
+ * to leak across).
+ *
+ * - An explicit facilityId must match a grant: a facility-scoped
+ *   assignment for another facility never satisfies it.
+ * - With no facilityId, an org-wide grant satisfies it, and so does
+ *   a facility-scoped grant when every grant carrying the permission
+ *   is scoped to exactly one facility (unambiguous implied scope).
+ * - Scoped to two or more facilities with no facilityId fails
+ *   closed: the client must say which facility it is acting for.
+ *
+ * Facility-partitioned data (appointments, queue, billing,
+ * encounters, reports) must NOT use this: those routes keep
+ * requiring an explicit facilityId via principalHasPermission.
+ */
+export function resolvePermissionScope(
+  principal: Principal,
+  permission: Permission,
+  facilityId?: string | null,
+): PermissionScope {
+  if (facilityId != null) {
+    return principalHasPermission(principal, permission, facilityId)
+      ? { allowed: true, facilityId }
+      : { allowed: false, reason: "missing-permission" };
+  }
+  const grants = principal.roles.filter((assignment) =>
+    assignment.permissions.includes(permission),
+  );
+  if (grants.length === 0) return { allowed: false, reason: "missing-permission" };
+  if (grants.some((assignment) => assignment.facilityId === null)) {
+    return { allowed: true, facilityId: null };
+  }
+  const facilities = new Set(grants.map((assignment) => assignment.facilityId));
+  if (facilities.size === 1) {
+    return { allowed: true, facilityId: [...facilities][0] };
+  }
+  return { allowed: false, reason: "facility-context-required" };
+}
+
+export function principalHasPermissionInScope(
+  principal: Principal,
+  permission: Permission,
+  facilityId?: string | null,
+): boolean {
+  return resolvePermissionScope(principal, permission, facilityId).allowed;
+}
+
 export class AuthService {
   constructor(
     private readonly store: AuthStore,
@@ -542,6 +597,17 @@ export class AuthService {
     return this.store.withTenant(principal.organizationId, async (tx) => {
       const organization = await tx.findOrganizationById(principal.organizationId);
       if (!organization) throw new AuthError(404, "organization not found");
+      // A facility-scoped grant must name a real facility of this
+      // organization; a bogus or other-organization id would create
+      // a useless grant (and a dangling audit facility). Checked
+      // before creating the user/membership so a bad invite leaves
+      // nothing behind.
+      if (
+        input.facilityId != null &&
+        !(await tx.findFacility(principal.organizationId, input.facilityId))
+      ) {
+        throw new AuthError(400, "facility not found in this organization");
+      }
       let user = await tx.findUserByEmail(input.email);
       if (!user) {
         user = {

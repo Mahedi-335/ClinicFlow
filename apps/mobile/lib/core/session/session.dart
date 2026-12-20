@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 
 import '../api/clinicflow_api_client.dart';
 
@@ -147,10 +148,19 @@ class LoginMfaRequired extends LoginResult {
 /// Owns tokens + session restore + auth flows. Implements
 /// [TokenProvider] so the API client can refresh-rotate.
 class SessionController implements TokenProvider {
-  SessionController({required this.config, KeyValueStore? store})
-      : store = store ??
+  SessionController({
+    required this.config,
+    KeyValueStore? store,
+    http.Client? httpClient,
+  }) : store = store ??
             (config.demoMode ? MemoryKeyValueStore() : SecureKeyValueStore()) {
-    client = ClinicFlowApiClient(config: config, tokens: this);
+    client = ClinicFlowApiClient(
+      config: config,
+      tokens: this,
+      client: httpClient,
+      // Runtime Explore-demo session: hard-block the network.
+      networkBlocked: () => isDemo,
+    );
   }
 
   final ApiConfig config;
@@ -164,19 +174,66 @@ class SessionController implements TokenProvider {
   List<Facility> facilities = const [];
   String? facilityId;
 
-  bool get isLive => !config.demoMode;
+  /// Runtime Explore-demo session entered from the login screen.
+  /// Memory only: never written to storage, so an app restart
+  /// returns to the login screen (or a real restored live session),
+  /// never to a persisted demo session.
+  bool _demoSession = false;
+
+  /// Demo data only: either a DEMO_MODE build or the runtime
+  /// Explore-demo session. Every screen branches on [isLive], so
+  /// flipping this one flag puts the whole app on demo repositories.
+  bool get isDemo => config.demoMode || _demoSession;
+  bool get isLive => !isDemo;
   bool get isSignedIn => user != null;
 
+  /// Tokens are never exposed while in demo, even in memory.
   @override
-  String? get accessToken => _accessToken;
+  String? get accessToken => isDemo ? null : _accessToken;
   @override
-  String? get refreshToken => _refreshToken;
+  String? get refreshToken => isDemo ? null : _refreshToken;
+
+  /// Enter the runtime demo session from the login screen.
+  ///
+  /// Only valid signed out (the login screen is only reachable that
+  /// way): a live signed-in session is refused untouched. Any stale
+  /// stored tokens are discarded — never read, sent or shown — so a
+  /// restart cannot resurrect a live session out of demo, and demo
+  /// can never leak one. Returns false when refused.
+  Future<bool> enterDemo() async {
+    if (user != null) return false;
+    _demoSession = true;
+    user = null;
+    facilities = const [];
+    facilityId = null;
+    organizationSlug = null;
+    _accessToken = null;
+    _refreshToken = null;
+    await store.delete(StorageKeys.accessToken);
+    await store.delete(StorageKeys.refreshToken);
+    return true;
+  }
+
+  /// Leave demo and return to a clean signed-out live state. The
+  /// next live login works normally; nothing demo is persisted.
+  /// In a DEMO_MODE build the app stays demo (build behaviour is
+  /// unchanged) and Explore demo on the login screen re-enters.
+  void exitDemo() {
+    _demoSession = false;
+    user = null;
+    facilities = const [];
+    facilityId = null;
+    _accessToken = null;
+    _refreshToken = null;
+  }
 
   @override
   Future<void> saveTokens({
     required String accessToken,
     required String refreshToken,
   }) async {
+    // Demo never persists tokens.
+    if (isDemo) return;
     _accessToken = accessToken;
     _refreshToken = refreshToken;
     await store.write(StorageKeys.accessToken, accessToken);
@@ -214,15 +271,17 @@ class SessionController implements TokenProvider {
     required String email,
     required String password,
   }) async {
-    final json = asMap(await client.postJson(
-      ApiPaths.login,
-      auth: false,
-      body: {
-        'organizationSlug': organizationSlug.trim(),
-        'email': email.trim(),
-        'password': password,
-      },
-    ),);
+    final json = asMap(
+      await client.postJson(
+        ApiPaths.login,
+        auth: false,
+        body: {
+          'organizationSlug': organizationSlug.trim(),
+          'email': email.trim(),
+          'password': password,
+        },
+      ),
+    );
     if (json['mfaRequired'] == true) {
       return LoginMfaRequired('${json['challengeToken'] ?? ''}');
     }
@@ -235,11 +294,13 @@ class SessionController implements TokenProvider {
     required String code,
     required String organizationSlug,
   }) async {
-    final json = asMap(await client.postJson(
-      ApiPaths.mfaVerify,
-      auth: false,
-      body: {'challengeToken': challengeToken, 'code': code.trim()},
-    ),);
+    final json = asMap(
+      await client.postJson(
+        ApiPaths.mfaVerify,
+        auth: false,
+        body: {'challengeToken': challengeToken, 'code': code.trim()},
+      ),
+    );
     await _acceptSession(json, organizationSlug);
     return user!;
   }
@@ -255,25 +316,27 @@ class SessionController implements TokenProvider {
     String timezone = 'Asia/Dhaka',
     String currency = 'BDT',
   }) async {
-    final json = asMap(await client.postJson(
-      ApiPaths.registerOrganization,
-      auth: false,
-      body: {
-        'organizationName': organizationName.trim(),
-        'organizationSlug': organizationSlug.trim(),
-        'ownerDisplayName': ownerName.trim(),
-        'ownerEmail': email.trim(),
-        'ownerPassword': password,
-        'timezone': timezone,
-        'defaultCurrency': currency,
-        if (facilityName != null && facilityName.trim().isNotEmpty)
-          'facility': {
-            'name': facilityName.trim(),
-            'code': 'MAIN',
-            'type': facilityType ?? 'multi_doctor_clinic',
-          },
-      },
-    ),);
+    final json = asMap(
+      await client.postJson(
+        ApiPaths.registerOrganization,
+        auth: false,
+        body: {
+          'organizationName': organizationName.trim(),
+          'organizationSlug': organizationSlug.trim(),
+          'ownerDisplayName': ownerName.trim(),
+          'ownerEmail': email.trim(),
+          'ownerPassword': password,
+          'timezone': timezone,
+          'defaultCurrency': currency,
+          if (facilityName != null && facilityName.trim().isNotEmpty)
+            'facility': {
+              'name': facilityName.trim(),
+              'code': 'MAIN',
+              'type': facilityType ?? 'multi_doctor_clinic',
+            },
+        },
+      ),
+    );
     await _acceptSession(json, organizationSlug);
     return user!;
   }
@@ -285,29 +348,31 @@ class SessionController implements TokenProvider {
     List<String> rooms = const [],
     String timezone = 'Asia/Dhaka',
   }) async {
-    final json = asMap(await client.postJson(
-      ApiPaths.facilityWizard,
-      body: {
-        'facility': {
-          'name': name,
-          'code': 'MAIN',
-          'type': facilityType,
-          'timezone': timezone,
+    final json = asMap(
+      await client.postJson(
+        ApiPaths.facilityWizard,
+        body: {
+          'facility': {
+            'name': name,
+            'code': 'MAIN',
+            'type': facilityType,
+            'timezone': timezone,
+          },
+          'departments': [
+            for (final (i, d) in departments.indexed)
+              {
+                'name': d,
+                'code': 'D${i + 1}',
+                'rooms': [
+                  if (i == 0)
+                    for (final (j, r) in rooms.indexed)
+                      {'name': r, 'code': 'R${j + 1}'},
+                ],
+              },
+          ],
         },
-        'departments': [
-          for (final (i, d) in departments.indexed)
-            {
-              'name': d,
-              'code': 'D${i + 1}',
-              'rooms': [
-                if (i == 0)
-                  for (final (j, r) in rooms.indexed)
-                    {'name': r, 'code': 'R${j + 1}'},
-              ],
-            },
-        ],
-      },
-    ),);
+      ),
+    );
     await _loadFacilities();
     final facility = Facility.fromJson(
       asMap(json['facility'] ?? json),
@@ -355,10 +420,17 @@ class SessionController implements TokenProvider {
 
   Future<void> selectFacility(String id) async {
     facilityId = id;
+    // Demo choices stay in memory; never written over live prefs.
+    if (isDemo) return;
     await store.write(StorageKeys.facilityId, id);
   }
 
   Future<void> logout() async {
+    if (isDemo) {
+      // Exiting demo is local only: no server call, no token use.
+      exitDemo();
+      return;
+    }
     try {
       if (isLive && _refreshToken != null) {
         await client.postJson(

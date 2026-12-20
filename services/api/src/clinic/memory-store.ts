@@ -1477,6 +1477,8 @@ export class MemoryClinicStore implements ClinicStore {
       recipientAddress: null,
       critical: notification.templateCode === "diagnostic_result_critical",
       sentAt: null,
+      readAt: null,
+      readByUserId: null,
       updatedAt: notification.createdAt,
     });
     return true;
@@ -1834,6 +1836,8 @@ export class MemoryClinicStore implements ClinicStore {
       recipientAddress: null,
       critical: false,
       sentAt: null,
+      readAt: null,
+      readByUserId: null,
       createdAt: reminder.createdAt,
       updatedAt: reminder.updatedAt,
       ...extra,

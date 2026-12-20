@@ -36,7 +36,9 @@ Tenant queries run inside a transaction that sets
 - **Invitation**: `POST /users/invite` (`users.manage`) creates or
   reuses the user + membership (`invited`), assigns the role
   (optionally facility-scoped) and emails a single-use token
-  (7 days). `POST /auth/invitations/accept` sets the password,
+  (7 days). A supplied `facilityId` must be a facility of the
+  inviting organization — a bogus or other-organization id is a
+  `400` and creates no user, membership or email. `POST /auth/invitations/accept` sets the password,
   activates membership and returns session tokens.
 - **Suspension / revocation**: `POST /users/:membershipId/suspend`,
   `/reactivate`, `/revoke` (`users.manage`). Suspending or revoking
@@ -77,6 +79,39 @@ Sensitive separations from the shared package are preserved (for
 example receptionist has no `encounters.read`, billing has no
 clinical-note access, diagnostic technician cannot authorize
 results).
+
+### Facility-scoped staff on org-level routes
+
+Some records are organization-level, with no facility partition:
+the patient registry (registration/search/profile/contacts/
+identifiers/clinical sub-resources/documents), the practitioner
+list, the diagnostic catalog, and patient notification
+preferences. Those routes accept an **optional** `facilityId`
+(body on writes, query on reads/deletes):
+
+- A supplied `facilityId` must match a grant — a receptionist
+  scoped to facility A gets 403 when acting for facility B.
+- With no `facilityId`, an org-wide grant works, and so does a
+  facility-scoped grant when every grant carrying that permission
+  is scoped to exactly one facility (implied scope). Scoped to two
+  or more facilities with no `facilityId` fails closed (403,
+  "facility context is required") — the client must name one.
+- Patient registration audit records the supplied facility.
+
+Honest limit: because the patient registry is shared by all
+facilities in an organization, a facility-scoped receptionist can
+search/read registry basics for patients also seen elsewhere in
+the organization (needed for registration de-duplication). The
+facility scope still limits facility-partitioned work:
+appointments, queue, encounters, billing, diagnostic orders and
+reports keep requiring an explicit facility id, and omitting it
+there stays organization-wide-only (no implied scope, so no
+cross-facility list leak). Administration stays organization-wide
+only: `organization.manage`, `users.manage`, `roles.manage`,
+facility create/wizard, practitioner/department/room management
+(except routes already declaring a body facility), data exports
+and audit export. Invite staff facility-scoped when they belong
+to one branch; invite org-wide only for true all-branch staff.
 
 ## Audit events
 

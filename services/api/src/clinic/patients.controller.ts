@@ -56,6 +56,13 @@ function meta(ip: string, userAgent?: string): RequestMeta {
  * clinical sub-resources need encounters.read (read) or
  * encounters.create (write) so receptionist/billing never see
  * allergies, conditions, history or clinical documents.
+ *
+ * The patient registry is organization-level (no facility column),
+ * so these routes accept an optional facilityId (body on writes,
+ * query on reads/deletes): a facility-scoped grant works for its
+ * own facility, never for another, and a single-facility grant
+ * implies its facility when none is sent. See
+ * resolvePermissionScope in auth.service.
  */
 @ApiTags("patients")
 @ApiBearerAuth()
@@ -65,7 +72,7 @@ export class PatientsController {
   constructor(@Inject(ClinicService) private readonly clinic: ClinicService) {}
 
   @Post()
-  @RequirePermission("patients.create")
+  @RequirePermission("patients.create", "body.facilityId", { facilityOptional: true })
   create(
     @CurrentPrincipal() principal: Principal,
     @Body() body: unknown,
@@ -77,7 +84,7 @@ export class PatientsController {
   }
 
   @Get()
-  @RequirePermission("patients.read")
+  @RequirePermission("patients.read", "query.facilityId", { facilityOptional: true })
   search(
     @CurrentPrincipal() principal: Principal,
     @Query() query: Record<string, unknown>,
@@ -89,7 +96,7 @@ export class PatientsController {
   }
 
   @Get(":id")
-  @RequirePermission("patients.read")
+  @RequirePermission("patients.read", "query.facilityId", { facilityOptional: true })
   profile(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -100,7 +107,7 @@ export class PatientsController {
   }
 
   @Patch(":id")
-  @RequirePermission("patients.update")
+  @RequirePermission("patients.update", "body.facilityId", { facilityOptional: true })
   update(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -113,7 +120,7 @@ export class PatientsController {
   }
 
   @Post(":id/contacts")
-  @RequirePermission("patients.update")
+  @RequirePermission("patients.update", "body.facilityId", { facilityOptional: true })
   addContact(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -127,7 +134,7 @@ export class PatientsController {
 
   @Delete(":id/contacts/:contactId")
   @HttpCode(200)
-  @RequirePermission("patients.update")
+  @RequirePermission("patients.update", "query.facilityId", { facilityOptional: true })
   deleteContact(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -139,7 +146,7 @@ export class PatientsController {
   }
 
   @Post(":id/identifiers")
-  @RequirePermission("patients.update")
+  @RequirePermission("patients.update", "body.facilityId", { facilityOptional: true })
   addIdentifier(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -153,7 +160,7 @@ export class PatientsController {
 
   @Delete(":id/identifiers/:identifierId")
   @HttpCode(200)
-  @RequirePermission("patients.update")
+  @RequirePermission("patients.update", "query.facilityId", { facilityOptional: true })
   deleteIdentifier(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -167,7 +174,7 @@ export class PatientsController {
   }
 
   @Get(":id/clinical")
-  @RequirePermission("encounters.read")
+  @RequirePermission("encounters.read", "query.facilityId", { facilityOptional: true })
   clinical(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -178,7 +185,7 @@ export class PatientsController {
   }
 
   @Post(":id/allergies")
-  @RequirePermission("encounters.create")
+  @RequirePermission("encounters.create", "body.facilityId", { facilityOptional: true })
   addAllergy(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -191,7 +198,7 @@ export class PatientsController {
   }
 
   @Post(":id/conditions")
-  @RequirePermission("encounters.create")
+  @RequirePermission("encounters.create", "body.facilityId", { facilityOptional: true })
   addCondition(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -204,7 +211,7 @@ export class PatientsController {
   }
 
   @Post(":id/medical-history")
-  @RequirePermission("encounters.create")
+  @RequirePermission("encounters.create", "body.facilityId", { facilityOptional: true })
   addMedicalHistory(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -217,7 +224,7 @@ export class PatientsController {
   }
 
   @Post(":id/documents")
-  @RequirePermission("patients.read")
+  @RequirePermission("patients.read", "body.facilityId", { facilityOptional: true })
   uploadDocument(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -230,7 +237,7 @@ export class PatientsController {
   }
 
   @Get(":id/documents")
-  @RequirePermission("patients.read")
+  @RequirePermission("patients.read", "query.facilityId", { facilityOptional: true })
   listDocuments(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
@@ -239,7 +246,7 @@ export class PatientsController {
   }
 
   @Get(":id/documents/:documentId/download-url")
-  @RequirePermission("patients.read")
+  @RequirePermission("patients.read", "query.facilityId", { facilityOptional: true })
   downloadUrl(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
