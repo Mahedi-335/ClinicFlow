@@ -77,26 +77,26 @@ ClinicFlow/
 - [x] Environment example files with no secrets
 - [x] Lint, format, typecheck scripts
 - [x] Unit test runners wired
-- [ ] CI workflow running lint/typecheck/tests
+- [x] CI workflow running lint/typecheck/tests
 - [x] README with local run instructions
 - [ ] One-command local startup verified
 
 ### Phase 2 — Database schema, migrations, tenant isolation (14)
 
-- [ ] Organizations and facilities tables
-- [ ] Users, memberships, roles, permissions tables
-- [ ] Patients, contacts, identifiers tables
-- [ ] Practitioners, departments, rooms, availability tables
-- [ ] Appointments and status history tables
-- [ ] Queues and queue entries tables
-- [ ] Encounters, observations, clinical notes tables
-- [ ] Prescriptions and prescription items tables
-- [ ] Diagnostic orders, results, catalog tables
-- [ ] Invoices, items, payments, refunds tables
-- [ ] Documents, notifications, audit logs tables
-- [ ] Tenant-scoped unique constraints and foreign keys
-- [ ] Row-Level Security policies
-- [ ] Cross-tenant isolation integration tests
+- [x] Organizations and facilities tables
+- [x] Users, memberships, roles, permissions tables
+- [x] Patients, contacts, identifiers tables
+- [x] Practitioners, departments, rooms, availability tables
+- [x] Appointments and status history tables
+- [x] Queues and queue entries tables
+- [x] Encounters, observations, clinical notes tables
+- [x] Prescriptions and prescription items tables
+- [x] Diagnostic orders, results, catalog tables
+- [x] Invoices, items, payments, refunds tables
+- [x] Documents, notifications, audit logs tables
+- [x] Tenant-scoped unique constraints and foreign keys
+- [x] Row-Level Security policies
+- [x] Cross-tenant isolation integration tests
 
 ### Phase 3 — Auth, organization setup, RBAC (14)
 
@@ -228,4 +228,4 @@ ClinicFlow/
 
 ## Current status
 
-Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is built and locally checked; CI, generated mobile client, and full Docker startup verification remain open until proven.
+Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation tests are built and locally proven; generated mobile client and full Docker startup verification remain open.

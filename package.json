@@ -24,7 +24,10 @@
     "test": "npm run build --workspace=@clinicflow/shared && npm run test --workspace=@clinicflow/shared && npm run test --workspace=@clinicflow/api",
     "openapi:export": "npm run openapi:export --workspace=@clinicflow/api",
     "smoke:api": "npm run smoke --workspace=@clinicflow/api",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "db:migrate": "npm run db:migrate --workspace=@clinicflow/api",
+    "db:seed": "npm run db:seed --workspace=@clinicflow/api",
+    "test:integration": "npm run test:integration --workspace=@clinicflow/api"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

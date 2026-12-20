@@ -4,9 +4,10 @@ Multi-tenant healthcare management platform for clinics: a premium
 Flutter Android application backed by a NestJS API. Web frontend is
 skipped for now; the application is the only client.
 
-> Status: Phase 1 foundation, built locally. Not yet pushed; work lands
-> on the `dev` branch only, one phase and one push at a time, with CI
-> green before the next phase. `main` stays untouched until release.
+> Status: Phase 2 database built locally (schema, migrations, RLS,
+> cross-tenant isolation tests). Work lands on the `dev` branch only,
+> one phase and one push at a time, with CI green before the next
+> phase. `main` stays untouched until release.
 
 ## Repository shape
 
@@ -59,6 +60,19 @@ If the Android scaffold needs regenerating on your Flutter version:
 ```bash
 cd apps/mobile
 flutter create --platforms=android .
+```
+
+## Database
+
+PostgreSQL + Drizzle ORM, multi-tenant with composite foreign keys
+and forced Row-Level Security on every tenant table. Full details,
+database roles and safety rules: `docs/database.md`.
+
+```bash
+npm run infra:up          # local PostgreSQL, Redis, object storage
+npm run db:migrate        # apply SQL migrations (migrator DATABASE_URL)
+npm run db:seed           # system roles/permissions only, idempotent
+npm run test:integration  # cross-tenant RLS tests (needs DATABASE_URL)
 ```
 
 ## Checks
