@@ -164,18 +164,18 @@ ClinicFlow/
 
 ### Phase 7 — Billing, notifications, reports, audit (12)
 
-- [ ] Service catalog and consultation/diagnostic charges
-- [ ] Server-calculated invoices with tax/discount
-- [ ] Partial payments and outstanding balance
-- [ ] Receipt generation data
-- [ ] Refund approval with traceable entries
-- [ ] Cash/card/bank/local payment methods
-- [ ] Email/SMS/push notification adapters with delivery status
-- [ ] Notification retry, failure log, consent/opt-out
-- [ ] Daily operations dashboard aggregates
-- [ ] Revenue, no-show, workload, queue reports
-- [ ] Async report export jobs
-- [ ] Audit search and data export request handling
+- [x] Service catalog and consultation/diagnostic charges
+- [x] Server-calculated invoices with tax/discount
+- [x] Partial payments and outstanding balance
+- [x] Receipt generation data
+- [x] Refund approval with traceable entries
+- [x] Cash/card/bank/local payment methods
+- [x] Email/SMS/push notification adapters with delivery status
+- [x] Notification retry, failure log, consent/opt-out
+- [x] Daily operations dashboard aggregates
+- [x] Revenue, no-show, workload, queue reports
+- [x] Async report export jobs
+- [x] Audit search and data export request handling
 
 ### Phase 8 — Premium Flutter application UI (16)
 
@@ -228,4 +228,4 @@ ClinicFlow/
 
 ## Current status
 
-Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are on `dev` (ed34b05, CI #4 green). Phase 4 patients, practitioners and scheduling setup are on `dev` (4a54bdf, CI #5 green). Phase 5 appointments and live queue are on `dev` (cd3d5f3, CI #6 green). Phase 6 consultation, prescription and diagnostics are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, a real email provider, and notification sending (Phase 7) remain open. Flutter CI remains skipped by Mahedi's decision and returns before Phase 8.
+Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are on `dev` (ed34b05, CI #4 green). Phase 4 patients, practitioners and scheduling setup are on `dev` (4a54bdf, CI #5 green). Phase 5 appointments and live queue are on `dev` (cd3d5f3, CI #6 green). Phase 6 consultation, prescription and diagnostics are built and locally proven. Phase 7 billing, notifications, reports and audit are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, and a real email/SMS/push provider remain open. Flutter CI remains skipped by Mahedi's decision and returns before Phase 8.

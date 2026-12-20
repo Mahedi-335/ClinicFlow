@@ -501,6 +501,212 @@ export interface OrganizationRef {
   defaultCurrency: string;
 }
 
+/* Phase 7: billing, notifications, reports, audit ----------------- */
+
+export interface ServiceCatalogRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string | null;
+  code: string;
+  name: string;
+  category: string;
+  priceMinor: number;
+  currency: string;
+  taxRateBps: number;
+  diagnosticCatalogItemId: string | null;
+  status: string;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type InvoiceStatus = "draft" | "issued" | "partially_paid" | "paid" | "void" | "refunded";
+
+export interface InvoiceRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  patientId: string;
+  encounterId: string | null;
+  appointmentId: string | null;
+  practitionerId: string | null;
+  invoiceNumber: string | null;
+  status: InvoiceStatus;
+  currency: string;
+  subtotalMinor: number;
+  discountMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  /** Signed post-issue adjustment sum (credit negative, debit positive). */
+  adjustmentMinor: number;
+  /** Net paid cached from the ledger: payments - approved refunds. */
+  paidMinor: number;
+  issuedAt: Date | null;
+  dueAt: Date | null;
+  voidReason: string | null;
+  voidedAt: Date | null;
+  voidedByUserId: string | null;
+  createdByUserId: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface InvoiceItemRecord {
+  id: string;
+  organizationId: string;
+  invoiceId: string;
+  serviceCatalogItemId: string | null;
+  description: string;
+  category: string;
+  quantity: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+  discountMinor: number;
+  taxRateBps: number;
+  taxMinor: number;
+  currency: string;
+  /** Double-billing guard: e.g. encounter_consultation / diagnostic_order_item. */
+  sourceType: string | null;
+  sourceId: string | null;
+  sortOrder: number;
+  createdAt: Date;
+}
+
+export interface InvoiceAdjustmentRecord {
+  id: string;
+  organizationId: string;
+  invoiceId: string;
+  kind: "credit" | "debit" | "write_off";
+  amountMinor: number;
+  currency: string;
+  reason: string;
+  createdByUserId: string | null;
+  createdAt: Date;
+}
+
+export interface PaymentRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  invoiceId: string;
+  patientId: string;
+  method: string;
+  amountMinor: number;
+  currency: string;
+  reference: string | null;
+  idempotencyKey: string | null;
+  receivedByUserId: string | null;
+  receivedAt: Date;
+  createdAt: Date;
+}
+
+export interface RefundRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string | null;
+  paymentId: string | null;
+  invoiceId: string;
+  amountMinor: number;
+  currency: string;
+  reason: string;
+  status: "requested" | "approved" | "rejected";
+  method: string;
+  returnReference: string | null;
+  requestedByUserId: string | null;
+  requestedAt: Date;
+  approvedByUserId: string | null;
+  decidedAt: Date | null;
+  decisionNote: string | null;
+  refundedAt: Date | null;
+  idempotencyKey: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NotificationFullRecord extends NotificationRecord {
+  appointmentId: string | null;
+  attemptCount: number;
+  maxAttempts: number;
+  nextAttemptAt: Date | null;
+  lastAttemptAt: Date | null;
+  deliveredAt: Date | null;
+  failureReason: string | null;
+  recipientAddress: string | null;
+  critical: boolean;
+  sentAt: Date | null;
+  updatedAt: Date;
+}
+
+export interface NotificationAttemptRecord {
+  id: string;
+  organizationId: string;
+  notificationId: string;
+  attemptNumber: number;
+  status: string;
+  provider: string;
+  error: string | null;
+  attemptedAt: Date;
+}
+
+export interface NotificationPreferenceRecord {
+  id: string;
+  organizationId: string;
+  patientId: string;
+  channel: string;
+  optedOut: boolean;
+  updatedByUserId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ReportExportJobRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string | null;
+  requestedByUserId: string | null;
+  reportType: string;
+  format: string;
+  params: Record<string, unknown>;
+  status: "pending" | "processing" | "completed" | "failed";
+  resultContent: string | null;
+  resultSizeBytes: number | null;
+  rowCount: number | null;
+  error: string | null;
+  createdAt: Date;
+  startedAt: Date | null;
+  completedAt: Date | null;
+}
+
+export interface DataExportRequestRecord {
+  id: string;
+  organizationId: string;
+  patientId: string | null;
+  scope: "patient" | "organization";
+  status: "requested" | "approved" | "ready" | "rejected";
+  reason: string | null;
+  requestedByUserId: string | null;
+  decidedByUserId: string | null;
+  decidedAt: Date | null;
+  decisionNote: string | null;
+  bundle: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string | null;
+  actorUserId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  after: Record<string, unknown> | null;
+  createdAt: Date;
+}
+
 export class ClinicStoreConflict extends Error {
   constructor(message: string) {
     super(message);
@@ -892,6 +1098,187 @@ export interface ClinicStore {
   /** Generic notification row (critical results); sending is Phase 7. */
   createNotification(notification: NotificationRecord): Promise<boolean>;
   listNotifications(organizationId: string, templateCode?: string): Promise<NotificationRecord[]>;
+
+  /* Billing (Phase 7) */
+  createServiceCatalogItem(item: ServiceCatalogRecord): Promise<void>;
+  findServiceCatalogItem(
+    organizationId: string,
+    itemId: string,
+  ): Promise<ServiceCatalogRecord | null>;
+  listServiceCatalogItems(input: {
+    organizationId: string;
+    facilityId?: string;
+    category?: string;
+    status?: string;
+    query?: string;
+  }): Promise<ServiceCatalogRecord[]>;
+  updateServiceCatalogItem(
+    organizationId: string,
+    itemId: string,
+    expectedVersion: number,
+    patch: Partial<ServiceCatalogRecord>,
+  ): Promise<ServiceCatalogRecord | null>;
+
+  allocateInvoiceNumberValue(organizationId: string): Promise<number>;
+  /** Insert invoice + lines; a duplicate source link conflicts. */
+  createInvoice(invoice: InvoiceRecord, items: InvoiceItemRecord[]): Promise<void>;
+  findInvoice(organizationId: string, invoiceId: string): Promise<InvoiceRecord | null>;
+  listInvoices(input: {
+    organizationId: string;
+    facilityId?: string;
+    patientId?: string;
+    status?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: InvoiceRecord[]; total: number }>;
+  /** All invoices in range for reports (bounded by caller filters). */
+  listInvoicesInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<InvoiceRecord[]>;
+  listInvoiceItems(organizationId: string, invoiceId: string): Promise<InvoiceItemRecord[]>;
+  /** Replace draft lines + totals with optimistic version check. */
+  updateInvoiceDraft(
+    organizationId: string,
+    invoiceId: string,
+    expectedVersion: number,
+    patch: Partial<InvoiceRecord>,
+    items: InvoiceItemRecord[] | null,
+  ): Promise<InvoiceRecord | null>;
+  updateInvoice(
+    organizationId: string,
+    invoiceId: string,
+    patch: Partial<InvoiceRecord>,
+  ): Promise<InvoiceRecord | null>;
+  /** Release double-billing source links when an invoice is voided. */
+  clearInvoiceItemSources(organizationId: string, invoiceId: string): Promise<void>;
+  findInvoiceItemBySource(
+    organizationId: string,
+    sourceType: string,
+    sourceId: string,
+  ): Promise<InvoiceItemRecord | null>;
+
+  createInvoiceAdjustment(adjustment: InvoiceAdjustmentRecord): Promise<void>;
+  listInvoiceAdjustments(
+    organizationId: string,
+    invoiceId: string,
+  ): Promise<InvoiceAdjustmentRecord[]>;
+
+  /** Append-only ledger insert; idempotency conflict throws. */
+  createPayment(payment: PaymentRecord): Promise<void>;
+  findPaymentByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<PaymentRecord | null>;
+  listPayments(organizationId: string, invoiceId: string): Promise<PaymentRecord[]>;
+  listPaymentsInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<PaymentRecord[]>;
+
+  createRefund(refund: RefundRecord): Promise<void>;
+  findRefund(organizationId: string, refundId: string): Promise<RefundRecord | null>;
+  findRefundByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<RefundRecord | null>;
+  listRefunds(organizationId: string, invoiceId: string): Promise<RefundRecord[]>;
+  listRefundsInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<RefundRecord[]>;
+  updateRefund(
+    organizationId: string,
+    refundId: string,
+    patch: Partial<RefundRecord>,
+  ): Promise<RefundRecord | null>;
+
+  /* Notifications (Phase 7 delivery) */
+  createNotificationFull(notification: NotificationFullRecord): Promise<boolean>;
+  findNotification(
+    organizationId: string,
+    notificationId: string,
+  ): Promise<NotificationFullRecord | null>;
+  listNotificationsFull(input: {
+    organizationId: string;
+    facilityId?: string;
+    patientId?: string;
+    channel?: string;
+    status?: string;
+    templateCode?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: NotificationFullRecord[]; total: number }>;
+  /** Due scheduled/pending/retry notifications, oldest first. */
+  listDueNotifications(
+    organizationId: string,
+    asOf: Date,
+    limit: number,
+  ): Promise<NotificationFullRecord[]>;
+  updateNotification(
+    organizationId: string,
+    notificationId: string,
+    patch: Partial<NotificationFullRecord>,
+  ): Promise<NotificationFullRecord | null>;
+  createNotificationAttempt(attempt: NotificationAttemptRecord): Promise<void>;
+  listNotificationAttempts(
+    organizationId: string,
+    notificationId: string,
+  ): Promise<NotificationAttemptRecord[]>;
+  upsertNotificationPreference(
+    preference: NotificationPreferenceRecord,
+  ): Promise<NotificationPreferenceRecord>;
+  listNotificationPreferences(
+    organizationId: string,
+    patientId: string,
+  ): Promise<NotificationPreferenceRecord[]>;
+
+  /* Reports, exports, audit (Phase 7) */
+  listQueueEntriesInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromDate: string;
+    toDate: string;
+  }): Promise<QueueEntryRecord[]>;
+  createReportExportJob(job: ReportExportJobRecord): Promise<void>;
+  findReportExportJob(organizationId: string, jobId: string): Promise<ReportExportJobRecord | null>;
+  listReportExportJobs(organizationId: string): Promise<ReportExportJobRecord[]>;
+  updateReportExportJob(
+    organizationId: string,
+    jobId: string,
+    patch: Partial<ReportExportJobRecord>,
+  ): Promise<ReportExportJobRecord | null>;
+
+  createDataExportRequest(request: DataExportRequestRecord): Promise<void>;
+  findDataExportRequest(
+    organizationId: string,
+    requestId: string,
+  ): Promise<DataExportRequestRecord | null>;
+  listDataExportRequests(organizationId: string): Promise<DataExportRequestRecord[]>;
+  updateDataExportRequest(
+    organizationId: string,
+    requestId: string,
+    patch: Partial<DataExportRequestRecord>,
+  ): Promise<DataExportRequestRecord | null>;
+
+  searchAuditLogs(input: {
+    organizationId: string;
+    actorUserId?: string;
+    action?: string;
+    entityType?: string;
+    entityId?: string;
+    facilityId?: string;
+    fromUtc?: Date;
+    toUtc?: Date;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: AuditLogRecord[]; total: number }>;
 
   countBookedAppointments(input: {
     organizationId: string;

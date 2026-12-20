@@ -117,6 +117,7 @@ export const paymentMethodEnum = pgEnum("payment_method", [
   "mobile_banking",
   "bank_transfer",
   "other",
+  "other_local",
 ]);
 export const notificationChannelEnum = pgEnum("notification_channel", [
   "in_app",
@@ -131,6 +132,8 @@ export const notificationStatusEnum = pgEnum("notification_status", [
   "read",
   "scheduled",
   "cancelled",
+  "delivered",
+  "suppressed",
 ]);
 
 /* ------------------------------------------------------------------ */
@@ -1133,7 +1136,9 @@ export const invoices = pgTable(
     facilityId: facilityId(),
     patientId: uuid("patient_id").notNull(),
     encounterId: uuid("encounter_id"),
-    invoiceNumber: text("invoice_number").notNull(),
+    appointmentId: uuid("appointment_id"),
+    practitionerId: uuid("practitioner_id"),
+    invoiceNumber: text("invoice_number"),
     status: invoiceStatusEnum("status").notNull().default("draft"),
     currency: currency(),
     subtotalMinor: moneyMinor("subtotal_minor"),
@@ -1141,7 +1146,12 @@ export const invoices = pgTable(
     taxMinor: moneyMinor("tax_minor").default(0),
     totalMinor: moneyMinor("total_minor"),
     paidMinor: moneyMinor("paid_minor").default(0),
+    adjustmentMinor: bigint("adjustment_minor", { mode: "number" }).notNull().default(0),
     issuedAt: timestamp("issued_at", { withTimezone: true }),
+    voidReason: text("void_reason"),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedByUserId: uuid("voided_by_user_id"),
+    createdByUserId: uuid("created_by_user_id"),
     dueAt: timestamp("due_at", { withTimezone: true }),
     version: version(),
     createdAt: createdAt(),
@@ -1176,11 +1186,19 @@ export const invoiceItems = pgTable(
     id: id(),
     organizationId: organizationId(),
     invoiceId: uuid("invoice_id").notNull(),
+    serviceCatalogItemId: uuid("service_catalog_item_id"),
     description: text("description").notNull(),
     itemType: text("item_type").notNull().default("service"),
+    category: text("category").notNull().default("other"),
     quantity: integer("quantity").notNull().default(1),
     unitPriceMinor: moneyMinor("unit_price_minor"),
     lineTotalMinor: moneyMinor("line_total_minor"),
+    discountMinor: moneyMinor("discount_minor").default(0),
+    taxRateBps: integer("tax_rate_bps").notNull().default(0),
+    taxMinor: moneyMinor("tax_minor").default(0),
+    sourceType: text("source_type"),
+    sourceId: uuid("source_id"),
+    sortOrder: integer("sort_order").notNull().default(0),
     currency: currency(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1241,13 +1259,22 @@ export const refunds = pgTable(
   {
     id: id(),
     organizationId: organizationId(),
-    paymentId: uuid("payment_id").notNull(),
+    facilityId: uuid("facility_id"),
+    paymentId: uuid("payment_id"),
     invoiceId: uuid("invoice_id").notNull(),
     amountMinor: moneyMinor("amount_minor"),
     currency: currency(),
     reason: text("reason").notNull(),
+    status: text("status").notNull().default("requested"),
+    method: paymentMethodEnum("method").notNull().default("cash"),
+    returnReference: text("return_reference"),
+    requestedByUserId: uuid("requested_by_user_id"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
     approvedByUserId: uuid("approved_by_user_id"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
     refundedAt: timestamp("refunded_at", { withTimezone: true }),
+    idempotencyKey: text("idempotency_key"),
     version: version(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1350,12 +1377,21 @@ export const notifications = pgTable(
     payload: jsonb("payload").notNull().default({}),
     appointmentId: uuid("appointment_id"),
     dedupeKey: text("dedupe_key"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    failureReason: text("failure_reason"),
+    recipientAddress: text("recipient_address"),
+    critical: boolean("critical").notNull().default(false),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    unique("notifications_org_id_unique").on(t.organizationId, t.id),
     index("notifications_org_status_idx").on(t.organizationId, t.status),
     foreignKey({
       columns: [t.organizationId, t.facilityId],
@@ -1457,6 +1493,13 @@ export const TENANT_TABLES = [
   "organization_modules",
   "queue_token_sequences",
   "prescription_number_sequences",
+  "service_catalog_items",
+  "invoice_number_sequences",
+  "invoice_adjustments",
+  "notification_attempts",
+  "patient_notification_preferences",
+  "report_export_jobs",
+  "data_export_requests",
 ] as const;
 
 /** Global catalogs with no organization_id; protected by grants. */
@@ -1724,3 +1767,174 @@ export const prescriptionNumberSequences = pgTable("prescription_number_sequence
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+/* ------------------------------------------------------------------ */
+/* Phase 7: billing catalog, adjustments, notification delivery,     */
+/* export jobs, data export requests (migration 0007)                 */
+/* ------------------------------------------------------------------ */
+
+export const serviceCatalogItems = pgTable(
+  "service_catalog_items",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    facilityId: uuid("facility_id"),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    category: text("category").notNull(),
+    priceMinor: moneyMinor("price_minor"),
+    currency: currency(),
+    taxRateBps: integer("tax_rate_bps").notNull().default(0),
+    diagnosticCatalogItemId: uuid("diagnostic_catalog_item_id"),
+    status: text("status").notNull().default("active"),
+    version: version(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [
+    unique("service_catalog_items_org_id_unique").on(t.organizationId, t.id),
+    unique("service_catalog_items_org_code_unique").on(t.organizationId, t.code),
+    foreignKey({
+      columns: [t.organizationId, t.facilityId],
+      foreignColumns: [facilities.organizationId, facilities.id],
+      name: "service_catalog_items_facility_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.diagnosticCatalogItemId],
+      foreignColumns: [diagnosticCatalogItems.organizationId, diagnosticCatalogItems.id],
+      name: "service_catalog_items_diagnostic_fk",
+    }),
+  ],
+);
+
+export const invoiceNumberSequences = pgTable("invoice_number_sequences", {
+  organizationId: uuid("organization_id").primaryKey(),
+  nextValue: bigint("next_value", { mode: "number" }).notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const invoiceAdjustments = pgTable(
+  "invoice_adjustments",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    invoiceId: uuid("invoice_id").notNull(),
+    kind: text("kind").notNull(),
+    amountMinor: moneyMinor("amount_minor"),
+    currency: currency(),
+    reason: text("reason").notNull(),
+    createdByUserId: uuid("created_by_user_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("invoice_adjustments_org_id_unique").on(t.organizationId, t.id),
+    foreignKey({
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+      name: "invoice_adjustments_invoice_fk",
+    }),
+  ],
+);
+
+export const notificationAttempts = pgTable(
+  "notification_attempts",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    notificationId: uuid("notification_id").notNull(),
+    attemptNumber: integer("attempt_number").notNull(),
+    status: text("status").notNull(),
+    provider: text("provider").notNull(),
+    error: text("error"),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("notification_attempts_org_id_unique").on(t.organizationId, t.id),
+    foreignKey({
+      columns: [t.organizationId, t.notificationId],
+      foreignColumns: [notifications.organizationId, notifications.id],
+      name: "notification_attempts_notification_fk",
+    }),
+  ],
+);
+
+export const patientNotificationPreferences = pgTable(
+  "patient_notification_preferences",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    patientId: uuid("patient_id").notNull(),
+    channel: notificationChannelEnum("channel").notNull(),
+    optedOut: boolean("opted_out").notNull().default(false),
+    updatedByUserId: uuid("updated_by_user_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("patient_notification_preferences_org_id_unique").on(t.organizationId, t.id),
+    unique("patient_notification_preferences_unique").on(t.organizationId, t.patientId, t.channel),
+    foreignKey({
+      columns: [t.organizationId, t.patientId],
+      foreignColumns: [patients.organizationId, patients.id],
+      name: "patient_notification_preferences_patient_fk",
+    }),
+  ],
+);
+
+export const reportExportJobs = pgTable(
+  "report_export_jobs",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    facilityId: uuid("facility_id"),
+    requestedByUserId: uuid("requested_by_user_id"),
+    reportType: text("report_type").notNull(),
+    format: text("format").notNull().default("csv"),
+    params: jsonb("params").notNull().default({}),
+    status: text("status").notNull().default("pending"),
+    resultContent: text("result_content"),
+    resultSizeBytes: bigint("result_size_bytes", { mode: "number" }),
+    rowCount: integer("row_count"),
+    error: text("error"),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("report_export_jobs_org_id_unique").on(t.organizationId, t.id),
+    foreignKey({
+      columns: [t.organizationId, t.facilityId],
+      foreignColumns: [facilities.organizationId, facilities.id],
+      name: "report_export_jobs_facility_fk",
+    }),
+  ],
+);
+
+export const dataExportRequests = pgTable(
+  "data_export_requests",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    patientId: uuid("patient_id"),
+    scope: text("scope").notNull(),
+    status: text("status").notNull().default("requested"),
+    reason: text("reason"),
+    requestedByUserId: uuid("requested_by_user_id"),
+    decidedByUserId: uuid("decided_by_user_id"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    bundle: jsonb("bundle"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("data_export_requests_org_id_unique").on(t.organizationId, t.id),
+    foreignKey({
+      columns: [t.organizationId, t.patientId],
+      foreignColumns: [patients.organizationId, patients.id],
+      name: "data_export_requests_patient_fk",
+    }),
+  ],
+);

@@ -5,6 +5,12 @@ import { DATABASE_POOL } from "../db/database.module";
 import { pgPoolAdapter } from "../auth/pg-store";
 import { AuthService } from "../auth/auth.service";
 import { AppointmentsController } from "./appointments.controller";
+import { BillingController } from "./billing.controller";
+import { BillingService } from "./billing.service";
+import { NotificationsController } from "./notifications.controller";
+import { NotificationsService, notificationAdaptersFromEnv } from "./notifications.service";
+import { ReportsController } from "./reports.controller";
+import { ReportsService } from "./reports.service";
 import { ClinicError, ClinicService } from "./clinic.service";
 import { ConsultationService } from "./consultation.service";
 import { DiagnosticsController } from "./diagnostics.controller";
@@ -58,6 +64,9 @@ function unavailableStore(): ClinicStore {
     EncountersController,
     PrescriptionsController,
     DiagnosticsController,
+    BillingController,
+    NotificationsController,
+    ReportsController,
   ],
   providers: [
     {
@@ -94,6 +103,22 @@ function unavailableStore(): ClinicStore {
     {
       provide: DiagnosticsService,
       useFactory: (store: ClinicStore) => new DiagnosticsService(store),
+      inject: [CLINIC_STORE],
+    },
+    {
+      provide: BillingService,
+      useFactory: (store: ClinicStore) => new BillingService(store),
+      inject: [CLINIC_STORE],
+    },
+    {
+      provide: NotificationsService,
+      useFactory: (store: ClinicStore) =>
+        new NotificationsService(store, notificationAdaptersFromEnv()),
+      inject: [CLINIC_STORE],
+    },
+    {
+      provide: ReportsService,
+      useFactory: (store: ClinicStore) => new ReportsService(store),
       inject: [CLINIC_STORE],
     },
     {

@@ -34,6 +34,18 @@ import {
   type DiagnosticResultRecord,
   type EncounterRecord,
   type NotificationRecord,
+  type AuditLogRecord,
+  type DataExportRequestRecord,
+  type InvoiceAdjustmentRecord,
+  type InvoiceItemRecord,
+  type InvoiceRecord,
+  type NotificationAttemptRecord,
+  type NotificationFullRecord,
+  type NotificationPreferenceRecord,
+  type PaymentRecord,
+  type RefundRecord,
+  type ReportExportJobRecord,
+  type ServiceCatalogRecord,
   type ObservationRecord,
   type OrganizationRef,
   type PrescriptionItemRecord,
@@ -404,6 +416,239 @@ function mapNotification(row: Row): NotificationRecord {
           : (payload as Record<string, unknown>),
     scheduledAt: tsOrNull(row, "scheduled_at"),
     dedupeKey: strOrNull(row, "dedupe_key"),
+    createdAt: new Date(row["created_at"] as string),
+  };
+}
+
+/* Phase 7 row mappers -------------------------------------------- */
+
+function mapServiceCatalog(row: Row): ServiceCatalogRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: strOrNull(row, "facility_id"),
+    code: str(row, "code"),
+    name: str(row, "name"),
+    category: str(row, "category"),
+    priceMinor: Number(row["price_minor"]),
+    currency: str(row, "currency"),
+    taxRateBps: Number(row["tax_rate_bps"] ?? 0),
+    diagnosticCatalogItemId: strOrNull(row, "diagnostic_catalog_item_id"),
+    status: str(row, "status"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapInvoice(row: Row): InvoiceRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: str(row, "facility_id"),
+    patientId: str(row, "patient_id"),
+    encounterId: strOrNull(row, "encounter_id"),
+    appointmentId: strOrNull(row, "appointment_id"),
+    practitionerId: strOrNull(row, "practitioner_id"),
+    invoiceNumber: strOrNull(row, "invoice_number"),
+    status: str(row, "status") as InvoiceRecord["status"],
+    currency: str(row, "currency"),
+    subtotalMinor: Number(row["subtotal_minor"]),
+    discountMinor: Number(row["discount_minor"]),
+    taxMinor: Number(row["tax_minor"]),
+    totalMinor: Number(row["total_minor"]),
+    adjustmentMinor: Number(row["adjustment_minor"] ?? 0),
+    paidMinor: Number(row["paid_minor"] ?? 0),
+    issuedAt: tsOrNull(row, "issued_at"),
+    dueAt: tsOrNull(row, "due_at"),
+    voidReason: strOrNull(row, "void_reason"),
+    voidedAt: tsOrNull(row, "voided_at"),
+    voidedByUserId: strOrNull(row, "voided_by_user_id"),
+    createdByUserId: strOrNull(row, "created_by_user_id"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapInvoiceItem(row: Row): InvoiceItemRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    invoiceId: str(row, "invoice_id"),
+    serviceCatalogItemId: strOrNull(row, "service_catalog_item_id"),
+    description: str(row, "description"),
+    category: str(row, "category"),
+    quantity: Number(row["quantity"]),
+    unitPriceMinor: Number(row["unit_price_minor"]),
+    lineTotalMinor: Number(row["line_total_minor"]),
+    discountMinor: Number(row["discount_minor"] ?? 0),
+    taxRateBps: Number(row["tax_rate_bps"] ?? 0),
+    taxMinor: Number(row["tax_minor"] ?? 0),
+    currency: str(row, "currency"),
+    sourceType: strOrNull(row, "source_type"),
+    sourceId: strOrNull(row, "source_id"),
+    sortOrder: Number(row["sort_order"] ?? 0),
+    createdAt: new Date(row["created_at"] as string),
+  };
+}
+
+function mapInvoiceAdjustment(row: Row): InvoiceAdjustmentRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    invoiceId: str(row, "invoice_id"),
+    kind: str(row, "kind") as InvoiceAdjustmentRecord["kind"],
+    amountMinor: Number(row["amount_minor"]),
+    currency: str(row, "currency"),
+    reason: str(row, "reason"),
+    createdByUserId: strOrNull(row, "created_by_user_id"),
+    createdAt: new Date(row["created_at"] as string),
+  };
+}
+
+function mapPayment(row: Row): PaymentRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: str(row, "facility_id"),
+    invoiceId: str(row, "invoice_id"),
+    patientId: str(row, "patient_id"),
+    method: str(row, "method"),
+    amountMinor: Number(row["amount_minor"]),
+    currency: str(row, "currency"),
+    reference: strOrNull(row, "reference"),
+    idempotencyKey: strOrNull(row, "idempotency_key"),
+    receivedByUserId: strOrNull(row, "received_by_user_id"),
+    receivedAt: new Date(row["received_at"] as string),
+    createdAt: new Date(row["created_at"] as string),
+  };
+}
+
+function mapRefund(row: Row): RefundRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: strOrNull(row, "facility_id"),
+    paymentId: strOrNull(row, "payment_id"),
+    invoiceId: str(row, "invoice_id"),
+    amountMinor: Number(row["amount_minor"]),
+    currency: str(row, "currency"),
+    reason: str(row, "reason"),
+    status: str(row, "status") as RefundRecord["status"],
+    method: str(row, "method"),
+    returnReference: strOrNull(row, "return_reference"),
+    requestedByUserId: strOrNull(row, "requested_by_user_id"),
+    requestedAt: new Date(row["requested_at"] as string),
+    approvedByUserId: strOrNull(row, "approved_by_user_id"),
+    decidedAt: tsOrNull(row, "decided_at"),
+    decisionNote: strOrNull(row, "decision_note"),
+    refundedAt: tsOrNull(row, "refunded_at"),
+    idempotencyKey: strOrNull(row, "idempotency_key"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function jsonObject(value: unknown): Record<string, unknown> {
+  if (value === null || value === undefined) return {};
+  if (typeof value === "string") return JSON.parse(value) as Record<string, unknown>;
+  return value as Record<string, unknown>;
+}
+
+function mapNotificationFull(row: Row): NotificationFullRecord {
+  return {
+    ...mapNotification(row),
+    appointmentId: strOrNull(row, "appointment_id"),
+    attemptCount: Number(row["attempt_count"] ?? 0),
+    maxAttempts: Number(row["max_attempts"] ?? 5),
+    nextAttemptAt: tsOrNull(row, "next_attempt_at"),
+    lastAttemptAt: tsOrNull(row, "last_attempt_at"),
+    deliveredAt: tsOrNull(row, "delivered_at"),
+    failureReason: strOrNull(row, "failure_reason"),
+    recipientAddress: strOrNull(row, "recipient_address"),
+    critical: row["critical"] === true,
+    sentAt: tsOrNull(row, "sent_at"),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapNotificationAttempt(row: Row): NotificationAttemptRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    notificationId: str(row, "notification_id"),
+    attemptNumber: Number(row["attempt_number"]),
+    status: str(row, "status"),
+    provider: str(row, "provider"),
+    error: strOrNull(row, "error"),
+    attemptedAt: new Date(row["attempted_at"] as string),
+  };
+}
+
+function mapNotificationPreference(row: Row): NotificationPreferenceRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    patientId: str(row, "patient_id"),
+    channel: str(row, "channel"),
+    optedOut: row["opted_out"] === true,
+    updatedByUserId: strOrNull(row, "updated_by_user_id"),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapReportExportJob(row: Row): ReportExportJobRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: strOrNull(row, "facility_id"),
+    requestedByUserId: strOrNull(row, "requested_by_user_id"),
+    reportType: str(row, "report_type"),
+    format: str(row, "format"),
+    params: jsonObject(row["params"]),
+    status: str(row, "status") as ReportExportJobRecord["status"],
+    resultContent: strOrNull(row, "result_content"),
+    resultSizeBytes: numOrNull(row, "result_size_bytes"),
+    rowCount: numOrNull(row, "row_count"),
+    error: strOrNull(row, "error"),
+    createdAt: new Date(row["created_at"] as string),
+    startedAt: tsOrNull(row, "started_at"),
+    completedAt: tsOrNull(row, "completed_at"),
+  };
+}
+
+function mapDataExportRequest(row: Row): DataExportRequestRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    patientId: strOrNull(row, "patient_id"),
+    scope: str(row, "scope") as DataExportRequestRecord["scope"],
+    status: str(row, "status") as DataExportRequestRecord["status"],
+    reason: strOrNull(row, "reason"),
+    requestedByUserId: strOrNull(row, "requested_by_user_id"),
+    decidedByUserId: strOrNull(row, "decided_by_user_id"),
+    decidedAt: tsOrNull(row, "decided_at"),
+    decisionNote: strOrNull(row, "decision_note"),
+    bundle:
+      row["bundle"] === null || row["bundle"] === undefined ? null : jsonObject(row["bundle"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapAuditLog(row: Row): AuditLogRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: strOrNull(row, "facility_id"),
+    actorUserId: strOrNull(row, "actor_user_id"),
+    action: str(row, "action"),
+    entityType: str(row, "entity_type"),
+    entityId: strOrNull(row, "entity_id"),
+    after: row["after"] === null || row["after"] === undefined ? null : jsonObject(row["after"]),
     createdAt: new Date(row["created_at"] as string),
   };
 }
@@ -2024,8 +2269,9 @@ export class PgClinicStore implements ClinicStore {
         `INSERT INTO encounters
            (id, organization_id, facility_id, patient_id, practitioner_id,
             appointment_id, queue_entry_id, status, chief_complaint,
-            started_at, created_by_user_id, version)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+            started_at, completed_at, cancelled_at, cancel_reason,
+            created_by_user_id, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [
           encounter.id,
           encounter.organizationId,
@@ -2037,6 +2283,9 @@ export class PgClinicStore implements ClinicStore {
           encounter.status,
           encounter.chiefComplaint,
           encounter.startedAt.toISOString(),
+          encounter.completedAt?.toISOString() ?? null,
+          encounter.cancelledAt?.toISOString() ?? null,
+          encounter.cancelReason,
           encounter.createdByUserId,
           encounter.version,
         ],
@@ -2854,6 +3103,973 @@ export class PgClinicStore implements ClinicStore {
       [organizationId, templateCode ?? null],
     );
     return rows.map(mapNotification);
+  }
+
+  /* Billing, notifications, reports, audit (Phase 7) -------------- */
+
+  /** Whitelisted patch for tables without a version column. */
+  private async patchRowPlain(
+    table: string,
+    organizationId: string,
+    id: string,
+    patch: Record<string, unknown>,
+    columns: Record<string, string>,
+  ): Promise<Row | null> {
+    const sets: string[] = [];
+    const params: unknown[] = [organizationId, id];
+    for (const [field, column] of Object.entries(columns)) {
+      if (!(field in patch)) continue;
+      const value = patch[field];
+      params.push(
+        value instanceof Date
+          ? value.toISOString()
+          : value !== null && typeof value === "object"
+            ? JSON.stringify(value)
+            : value,
+      );
+      sets.push(`${column} = $${params.length}`);
+    }
+    if (sets.length === 0) {
+      return this.one(`SELECT * FROM ${table} WHERE organization_id = $1 AND id = $2`, params);
+    }
+    return this.one(
+      `UPDATE ${table} SET ${sets.join(", ")}
+       WHERE organization_id = $1 AND id = $2 RETURNING *`,
+      params,
+    );
+  }
+
+  async createServiceCatalogItem(item: ServiceCatalogRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO service_catalog_items
+           (id, organization_id, facility_id, code, name, category,
+            price_minor, currency, tax_rate_bps, diagnostic_catalog_item_id,
+            status, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [
+          item.id,
+          item.organizationId,
+          item.facilityId,
+          item.code,
+          item.name,
+          item.category,
+          item.priceMinor,
+          item.currency,
+          item.taxRateBps,
+          item.diagnosticCatalogItemId,
+          item.status,
+          item.version,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("service code already exists");
+      }
+      throw error;
+    }
+  }
+
+  async findServiceCatalogItem(
+    organizationId: string,
+    itemId: string,
+  ): Promise<ServiceCatalogRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM service_catalog_items
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [organizationId, itemId],
+    );
+    return row ? mapServiceCatalog(row) : null;
+  }
+
+  async listServiceCatalogItems(input: {
+    organizationId: string;
+    facilityId?: string;
+    category?: string;
+    status?: string;
+    query?: string;
+  }): Promise<ServiceCatalogRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM service_catalog_items
+       WHERE organization_id = $1 AND deleted_at IS NULL
+         AND ($2::uuid IS NULL OR facility_id IS NULL OR facility_id = $2)
+         AND ($3::text IS NULL OR category = $3)
+         AND ($4::text IS NULL OR status = $4)
+         AND ($5::text IS NULL OR name ILIKE '%' || $5 || '%' OR code ILIKE '%' || $5 || '%')
+       ORDER BY category, name`,
+      [
+        input.organizationId,
+        input.facilityId ?? null,
+        input.category ?? null,
+        input.status ?? null,
+        input.query ?? null,
+      ],
+    );
+    return rows.map(mapServiceCatalog);
+  }
+
+  async updateServiceCatalogItem(
+    organizationId: string,
+    itemId: string,
+    expectedVersion: number,
+    patch: Partial<ServiceCatalogRecord>,
+  ): Promise<ServiceCatalogRecord | null> {
+    const row = await this.patchRow(
+      "service_catalog_items",
+      organizationId,
+      itemId,
+      patch as Record<string, unknown>,
+      {
+        name: "name",
+        category: "category",
+        priceMinor: "price_minor",
+        currency: "currency",
+        taxRateBps: "tax_rate_bps",
+        diagnosticCatalogItemId: "diagnostic_catalog_item_id",
+        status: "status",
+      },
+      "AND version = $3 AND deleted_at IS NULL",
+      [expectedVersion],
+    );
+    return row ? mapServiceCatalog(row) : null;
+  }
+
+  async allocateInvoiceNumberValue(organizationId: string): Promise<number> {
+    const row = await this.one(
+      `INSERT INTO invoice_number_sequences (organization_id, next_value)
+       VALUES ($1, 2)
+       ON CONFLICT (organization_id) DO UPDATE
+         SET next_value = invoice_number_sequences.next_value + 1,
+             updated_at = now()
+       RETURNING next_value - 1 AS allocated`,
+      [organizationId],
+    );
+    return Number(row?.["allocated"]);
+  }
+
+  private async insertInvoiceItems(items: InvoiceItemRecord[]): Promise<void> {
+    for (const item of items) {
+      await this.db.query(
+        `INSERT INTO invoice_items
+           (id, organization_id, invoice_id, service_catalog_item_id,
+            description, item_type, category, quantity, unit_price_minor,
+            line_total_minor, discount_minor, tax_rate_bps, tax_minor,
+            currency, source_type, source_id, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        [
+          item.id,
+          item.organizationId,
+          item.invoiceId,
+          item.serviceCatalogItemId,
+          item.description,
+          item.category,
+          item.category,
+          item.quantity,
+          item.unitPriceMinor,
+          item.lineTotalMinor,
+          item.discountMinor,
+          item.taxRateBps,
+          item.taxMinor,
+          item.currency,
+          item.sourceType,
+          item.sourceId,
+          item.sortOrder,
+        ],
+      );
+    }
+  }
+
+  async createInvoice(invoice: InvoiceRecord, items: InvoiceItemRecord[]): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO invoices
+           (id, organization_id, facility_id, patient_id, encounter_id,
+            appointment_id, practitioner_id, invoice_number, status, currency,
+            subtotal_minor, discount_minor, tax_minor, total_minor,
+            adjustment_minor, paid_minor, issued_at, due_at,
+            created_by_user_id, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        [
+          invoice.id,
+          invoice.organizationId,
+          invoice.facilityId,
+          invoice.patientId,
+          invoice.encounterId,
+          invoice.appointmentId,
+          invoice.practitionerId,
+          invoice.invoiceNumber,
+          invoice.status,
+          invoice.currency,
+          invoice.subtotalMinor,
+          invoice.discountMinor,
+          invoice.taxMinor,
+          invoice.totalMinor,
+          invoice.adjustmentMinor,
+          invoice.paidMinor,
+          invoice.issuedAt?.toISOString() ?? null,
+          invoice.dueAt?.toISOString() ?? null,
+          invoice.createdByUserId,
+          invoice.version,
+        ],
+      );
+      await this.insertInvoiceItems(items);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("charge already billed");
+      }
+      throw error;
+    }
+  }
+
+  async findInvoice(organizationId: string, invoiceId: string): Promise<InvoiceRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM invoices
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [organizationId, invoiceId],
+    );
+    return row ? mapInvoice(row) : null;
+  }
+
+  async listInvoices(input: {
+    organizationId: string;
+    facilityId?: string;
+    patientId?: string;
+    status?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: InvoiceRecord[]; total: number }> {
+    const where = `organization_id = $1 AND deleted_at IS NULL
+      AND ($2::uuid IS NULL OR facility_id = $2)
+      AND ($3::uuid IS NULL OR patient_id = $3)
+      AND ($4::text IS NULL OR status::text = $4)`;
+    const params = [
+      input.organizationId,
+      input.facilityId ?? null,
+      input.patientId ?? null,
+      input.status ?? null,
+    ];
+    const count = await this.one(
+      `SELECT count(*)::int AS total FROM invoices WHERE ${where}`,
+      params,
+    );
+    const rows = await this.many(
+      `SELECT * FROM invoices WHERE ${where}
+       ORDER BY created_at DESC LIMIT $5 OFFSET $6`,
+      [...params, input.pageSize, (input.page - 1) * input.pageSize],
+    );
+    return { items: rows.map(mapInvoice), total: Number(count?.["total"] ?? 0) };
+  }
+
+  async listInvoicesInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<InvoiceRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM invoices
+       WHERE organization_id = $1 AND deleted_at IS NULL
+         AND ($2::uuid IS NULL OR facility_id = $2)
+         AND created_at >= $3 AND created_at < $4
+       ORDER BY created_at`,
+      [
+        input.organizationId,
+        input.facilityId ?? null,
+        input.fromUtc.toISOString(),
+        input.toUtc.toISOString(),
+      ],
+    );
+    return rows.map(mapInvoice);
+  }
+
+  async listInvoiceItems(organizationId: string, invoiceId: string): Promise<InvoiceItemRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM invoice_items
+       WHERE organization_id = $1 AND invoice_id = $2
+       ORDER BY sort_order, created_at`,
+      [organizationId, invoiceId],
+    );
+    return rows.map(mapInvoiceItem);
+  }
+
+  private invoicePatchColumns(): Record<string, string> {
+    return {
+      invoiceNumber: "invoice_number",
+      status: "status",
+      currency: "currency",
+      subtotalMinor: "subtotal_minor",
+      discountMinor: "discount_minor",
+      taxMinor: "tax_minor",
+      totalMinor: "total_minor",
+      adjustmentMinor: "adjustment_minor",
+      paidMinor: "paid_minor",
+      issuedAt: "issued_at",
+      dueAt: "due_at",
+      voidReason: "void_reason",
+      voidedAt: "voided_at",
+      voidedByUserId: "voided_by_user_id",
+    };
+  }
+
+  async updateInvoiceDraft(
+    organizationId: string,
+    invoiceId: string,
+    expectedVersion: number,
+    patch: Partial<InvoiceRecord>,
+    items: InvoiceItemRecord[] | null,
+  ): Promise<InvoiceRecord | null> {
+    try {
+      const row = await this.patchRow(
+        "invoices",
+        organizationId,
+        invoiceId,
+        patch as Record<string, unknown>,
+        this.invoicePatchColumns(),
+        "AND version = $3 AND status = 'draft' AND deleted_at IS NULL",
+        [expectedVersion],
+      );
+      if (!row) return null;
+      if (items) {
+        await this.db.query(
+          `DELETE FROM invoice_items WHERE organization_id = $1 AND invoice_id = $2`,
+          [organizationId, invoiceId],
+        );
+        await this.insertInvoiceItems(items);
+      }
+      return mapInvoice(row);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("charge already billed");
+      }
+      throw error;
+    }
+  }
+
+  async updateInvoice(
+    organizationId: string,
+    invoiceId: string,
+    patch: Partial<InvoiceRecord>,
+  ): Promise<InvoiceRecord | null> {
+    const row = await this.patchRow(
+      "invoices",
+      organizationId,
+      invoiceId,
+      patch as Record<string, unknown>,
+      this.invoicePatchColumns(),
+      "AND deleted_at IS NULL",
+    );
+    return row ? mapInvoice(row) : null;
+  }
+
+  async clearInvoiceItemSources(organizationId: string, invoiceId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE invoice_items SET source_type = NULL, source_id = NULL, updated_at = now()
+       WHERE organization_id = $1 AND invoice_id = $2`,
+      [organizationId, invoiceId],
+    );
+  }
+
+  async findInvoiceItemBySource(
+    organizationId: string,
+    sourceType: string,
+    sourceId: string,
+  ): Promise<InvoiceItemRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM invoice_items
+       WHERE organization_id = $1 AND source_type = $2 AND source_id = $3`,
+      [organizationId, sourceType, sourceId],
+    );
+    return row ? mapInvoiceItem(row) : null;
+  }
+
+  async createInvoiceAdjustment(adjustment: InvoiceAdjustmentRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO invoice_adjustments
+         (id, organization_id, invoice_id, kind, amount_minor, currency,
+          reason, created_by_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        adjustment.id,
+        adjustment.organizationId,
+        adjustment.invoiceId,
+        adjustment.kind,
+        adjustment.amountMinor,
+        adjustment.currency,
+        adjustment.reason,
+        adjustment.createdByUserId,
+      ],
+    );
+  }
+
+  async listInvoiceAdjustments(
+    organizationId: string,
+    invoiceId: string,
+  ): Promise<InvoiceAdjustmentRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM invoice_adjustments
+       WHERE organization_id = $1 AND invoice_id = $2 ORDER BY created_at`,
+      [organizationId, invoiceId],
+    );
+    return rows.map(mapInvoiceAdjustment);
+  }
+
+  async createPayment(payment: PaymentRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO payments
+           (id, organization_id, facility_id, invoice_id, patient_id, method,
+            amount_minor, currency, reference, idempotency_key,
+            received_by_user_id, received_at, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1)`,
+        [
+          payment.id,
+          payment.organizationId,
+          payment.facilityId,
+          payment.invoiceId,
+          payment.patientId,
+          payment.method,
+          payment.amountMinor,
+          payment.currency,
+          payment.reference,
+          payment.idempotencyKey,
+          payment.receivedByUserId,
+          payment.receivedAt.toISOString(),
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("payment already recorded");
+      }
+      throw error;
+    }
+  }
+
+  async findPaymentByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<PaymentRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM payments WHERE organization_id = $1 AND idempotency_key = $2`,
+      [organizationId, idempotencyKey],
+    );
+    return row ? mapPayment(row) : null;
+  }
+
+  async listPayments(organizationId: string, invoiceId: string): Promise<PaymentRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM payments
+       WHERE organization_id = $1 AND invoice_id = $2 ORDER BY received_at, created_at`,
+      [organizationId, invoiceId],
+    );
+    return rows.map(mapPayment);
+  }
+
+  async listPaymentsInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<PaymentRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM payments
+       WHERE organization_id = $1
+         AND ($2::uuid IS NULL OR facility_id = $2)
+         AND received_at >= $3 AND received_at < $4
+       ORDER BY received_at`,
+      [
+        input.organizationId,
+        input.facilityId ?? null,
+        input.fromUtc.toISOString(),
+        input.toUtc.toISOString(),
+      ],
+    );
+    return rows.map(mapPayment);
+  }
+
+  async createRefund(refund: RefundRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO refunds
+           (id, organization_id, facility_id, payment_id, invoice_id,
+            amount_minor, currency, reason, status, method, return_reference,
+            requested_by_user_id, requested_at, idempotency_key, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        [
+          refund.id,
+          refund.organizationId,
+          refund.facilityId,
+          refund.paymentId,
+          refund.invoiceId,
+          refund.amountMinor,
+          refund.currency,
+          refund.reason,
+          refund.status,
+          refund.method,
+          refund.returnReference,
+          refund.requestedByUserId,
+          refund.requestedAt.toISOString(),
+          refund.idempotencyKey,
+          refund.version,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("refund already requested");
+      }
+      throw error;
+    }
+  }
+
+  async findRefund(organizationId: string, refundId: string): Promise<RefundRecord | null> {
+    const row = await this.one(`SELECT * FROM refunds WHERE organization_id = $1 AND id = $2`, [
+      organizationId,
+      refundId,
+    ]);
+    return row ? mapRefund(row) : null;
+  }
+
+  async findRefundByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<RefundRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM refunds WHERE organization_id = $1 AND idempotency_key = $2`,
+      [organizationId, idempotencyKey],
+    );
+    return row ? mapRefund(row) : null;
+  }
+
+  async listRefunds(organizationId: string, invoiceId: string): Promise<RefundRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM refunds
+       WHERE organization_id = $1 AND invoice_id = $2 ORDER BY requested_at, created_at`,
+      [organizationId, invoiceId],
+    );
+    return rows.map(mapRefund);
+  }
+
+  async listRefundsInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<RefundRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM refunds
+       WHERE organization_id = $1
+         AND ($2::uuid IS NULL OR facility_id = $2)
+         AND COALESCE(refunded_at, created_at) >= $3
+         AND COALESCE(refunded_at, created_at) < $4
+       ORDER BY created_at`,
+      [
+        input.organizationId,
+        input.facilityId ?? null,
+        input.fromUtc.toISOString(),
+        input.toUtc.toISOString(),
+      ],
+    );
+    return rows.map(mapRefund);
+  }
+
+  async updateRefund(
+    organizationId: string,
+    refundId: string,
+    patch: Partial<RefundRecord>,
+  ): Promise<RefundRecord | null> {
+    const row = await this.patchRow(
+      "refunds",
+      organizationId,
+      refundId,
+      patch as Record<string, unknown>,
+      {
+        status: "status",
+        method: "method",
+        returnReference: "return_reference",
+        approvedByUserId: "approved_by_user_id",
+        decidedAt: "decided_at",
+        decisionNote: "decision_note",
+        refundedAt: "refunded_at",
+      },
+    );
+    return row ? mapRefund(row) : null;
+  }
+
+  async createNotificationFull(notification: NotificationFullRecord): Promise<boolean> {
+    const row = await this.one(
+      `INSERT INTO notifications
+         (id, organization_id, facility_id, recipient_user_id,
+          recipient_patient_id, appointment_id, channel, status, template_code,
+          title, body, payload, scheduled_at, dedupe_key, attempt_count,
+          max_attempts, recipient_address, critical)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+       ON CONFLICT (organization_id, dedupe_key)
+         WHERE dedupe_key IS NOT NULL DO NOTHING
+       RETURNING id`,
+      [
+        notification.id,
+        notification.organizationId,
+        notification.facilityId,
+        notification.recipientUserId,
+        notification.patientId,
+        notification.appointmentId,
+        notification.channel,
+        notification.status,
+        notification.templateCode,
+        notification.title,
+        notification.body,
+        JSON.stringify(notification.payload),
+        notification.scheduledAt?.toISOString() ?? null,
+        notification.dedupeKey,
+        notification.attemptCount,
+        notification.maxAttempts,
+        notification.recipientAddress,
+        notification.critical,
+      ],
+    );
+    return row !== null;
+  }
+
+  async findNotification(
+    organizationId: string,
+    notificationId: string,
+  ): Promise<NotificationFullRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM notifications WHERE organization_id = $1 AND id = $2`,
+      [organizationId, notificationId],
+    );
+    return row ? mapNotificationFull(row) : null;
+  }
+
+  async listNotificationsFull(input: {
+    organizationId: string;
+    facilityId?: string;
+    patientId?: string;
+    channel?: string;
+    status?: string;
+    templateCode?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: NotificationFullRecord[]; total: number }> {
+    const where = `organization_id = $1
+      AND ($2::uuid IS NULL OR facility_id = $2)
+      AND ($3::uuid IS NULL OR recipient_patient_id = $3)
+      AND ($4::text IS NULL OR channel::text = $4)
+      AND ($5::text IS NULL OR status::text = $5)
+      AND ($6::text IS NULL OR template_code = $6)`;
+    const params = [
+      input.organizationId,
+      input.facilityId ?? null,
+      input.patientId ?? null,
+      input.channel ?? null,
+      input.status ?? null,
+      input.templateCode ?? null,
+    ];
+    const count = await this.one(
+      `SELECT count(*)::int AS total FROM notifications WHERE ${where}`,
+      params,
+    );
+    const rows = await this.many(
+      `SELECT * FROM notifications WHERE ${where}
+       ORDER BY created_at DESC LIMIT $7 OFFSET $8`,
+      [...params, input.pageSize, (input.page - 1) * input.pageSize],
+    );
+    return { items: rows.map(mapNotificationFull), total: Number(count?.["total"] ?? 0) };
+  }
+
+  async listDueNotifications(
+    organizationId: string,
+    asOf: Date,
+    limit: number,
+  ): Promise<NotificationFullRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM notifications
+       WHERE organization_id = $1
+         AND ((status IN ('scheduled', 'pending')
+               AND (scheduled_at IS NULL OR scheduled_at <= $2))
+              OR (status = 'failed' AND next_attempt_at IS NOT NULL
+                  AND next_attempt_at <= $2))
+       ORDER BY scheduled_at NULLS FIRST, created_at
+       LIMIT $3`,
+      [organizationId, asOf.toISOString(), limit],
+    );
+    return rows.map(mapNotificationFull);
+  }
+
+  async updateNotification(
+    organizationId: string,
+    notificationId: string,
+    patch: Partial<NotificationFullRecord>,
+  ): Promise<NotificationFullRecord | null> {
+    const row = await this.patchRowPlain(
+      "notifications",
+      organizationId,
+      notificationId,
+      { ...patch, updatedAt: new Date() } as Record<string, unknown>,
+      {
+        status: "status",
+        scheduledAt: "scheduled_at",
+        attemptCount: "attempt_count",
+        maxAttempts: "max_attempts",
+        nextAttemptAt: "next_attempt_at",
+        lastAttemptAt: "last_attempt_at",
+        deliveredAt: "delivered_at",
+        failureReason: "failure_reason",
+        recipientAddress: "recipient_address",
+        critical: "critical",
+        sentAt: "sent_at",
+        updatedAt: "updated_at",
+      },
+    );
+    return row ? mapNotificationFull(row) : null;
+  }
+
+  async createNotificationAttempt(attempt: NotificationAttemptRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO notification_attempts
+         (id, organization_id, notification_id, attempt_number, status,
+          provider, error, attempted_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        attempt.id,
+        attempt.organizationId,
+        attempt.notificationId,
+        attempt.attemptNumber,
+        attempt.status,
+        attempt.provider,
+        attempt.error,
+        attempt.attemptedAt.toISOString(),
+      ],
+    );
+  }
+
+  async listNotificationAttempts(
+    organizationId: string,
+    notificationId: string,
+  ): Promise<NotificationAttemptRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM notification_attempts
+       WHERE organization_id = $1 AND notification_id = $2
+       ORDER BY attempt_number`,
+      [organizationId, notificationId],
+    );
+    return rows.map(mapNotificationAttempt);
+  }
+
+  async upsertNotificationPreference(
+    preference: NotificationPreferenceRecord,
+  ): Promise<NotificationPreferenceRecord> {
+    const row = await this.one(
+      `INSERT INTO patient_notification_preferences
+         (id, organization_id, patient_id, channel, opted_out, updated_by_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (organization_id, patient_id, channel) DO UPDATE
+         SET opted_out = EXCLUDED.opted_out,
+             updated_by_user_id = EXCLUDED.updated_by_user_id,
+             updated_at = now()
+       RETURNING *`,
+      [
+        preference.id,
+        preference.organizationId,
+        preference.patientId,
+        preference.channel,
+        preference.optedOut,
+        preference.updatedByUserId,
+      ],
+    );
+    return mapNotificationPreference(row as Row);
+  }
+
+  async listNotificationPreferences(
+    organizationId: string,
+    patientId: string,
+  ): Promise<NotificationPreferenceRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM patient_notification_preferences
+       WHERE organization_id = $1 AND patient_id = $2 ORDER BY channel`,
+      [organizationId, patientId],
+    );
+    return rows.map(mapNotificationPreference);
+  }
+
+  async listQueueEntriesInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromDate: string;
+    toDate: string;
+  }): Promise<QueueEntryRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM queue_entries
+       WHERE organization_id = $1
+         AND ($2::uuid IS NULL OR facility_id = $2)
+         AND service_date >= $3::date AND service_date <= $4::date
+       ORDER BY service_date, token_number`,
+      [input.organizationId, input.facilityId ?? null, input.fromDate, input.toDate],
+    );
+    return rows.map(mapQueueEntry);
+  }
+
+  async createReportExportJob(job: ReportExportJobRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO report_export_jobs
+         (id, organization_id, facility_id, requested_by_user_id, report_type,
+          format, params, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        job.id,
+        job.organizationId,
+        job.facilityId,
+        job.requestedByUserId,
+        job.reportType,
+        job.format,
+        JSON.stringify(job.params),
+        job.status,
+      ],
+    );
+  }
+
+  async findReportExportJob(
+    organizationId: string,
+    jobId: string,
+  ): Promise<ReportExportJobRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM report_export_jobs WHERE organization_id = $1 AND id = $2`,
+      [organizationId, jobId],
+    );
+    return row ? mapReportExportJob(row) : null;
+  }
+
+  async listReportExportJobs(organizationId: string): Promise<ReportExportJobRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM report_export_jobs
+       WHERE organization_id = $1 ORDER BY created_at DESC LIMIT 100`,
+      [organizationId],
+    );
+    return rows.map(mapReportExportJob);
+  }
+
+  async updateReportExportJob(
+    organizationId: string,
+    jobId: string,
+    patch: Partial<ReportExportJobRecord>,
+  ): Promise<ReportExportJobRecord | null> {
+    const row = await this.patchRowPlain(
+      "report_export_jobs",
+      organizationId,
+      jobId,
+      patch as Record<string, unknown>,
+      {
+        status: "status",
+        resultContent: "result_content",
+        resultSizeBytes: "result_size_bytes",
+        rowCount: "row_count",
+        error: "error",
+        startedAt: "started_at",
+        completedAt: "completed_at",
+      },
+    );
+    return row ? mapReportExportJob(row) : null;
+  }
+
+  async createDataExportRequest(request: DataExportRequestRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO data_export_requests
+         (id, organization_id, patient_id, scope, status, reason,
+          requested_by_user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [
+        request.id,
+        request.organizationId,
+        request.patientId,
+        request.scope,
+        request.status,
+        request.reason,
+        request.requestedByUserId,
+      ],
+    );
+  }
+
+  async findDataExportRequest(
+    organizationId: string,
+    requestId: string,
+  ): Promise<DataExportRequestRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM data_export_requests WHERE organization_id = $1 AND id = $2`,
+      [organizationId, requestId],
+    );
+    return row ? mapDataExportRequest(row) : null;
+  }
+
+  async listDataExportRequests(organizationId: string): Promise<DataExportRequestRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM data_export_requests
+       WHERE organization_id = $1 ORDER BY created_at DESC LIMIT 100`,
+      [organizationId],
+    );
+    return rows.map(mapDataExportRequest);
+  }
+
+  async updateDataExportRequest(
+    organizationId: string,
+    requestId: string,
+    patch: Partial<DataExportRequestRecord>,
+  ): Promise<DataExportRequestRecord | null> {
+    const row = await this.patchRowPlain(
+      "data_export_requests",
+      organizationId,
+      requestId,
+      { ...patch, updatedAt: new Date() } as Record<string, unknown>,
+      {
+        status: "status",
+        decidedByUserId: "decided_by_user_id",
+        decidedAt: "decided_at",
+        decisionNote: "decision_note",
+        bundle: "bundle",
+        updatedAt: "updated_at",
+      },
+    );
+    return row ? mapDataExportRequest(row) : null;
+  }
+
+  async searchAuditLogs(input: {
+    organizationId: string;
+    actorUserId?: string;
+    action?: string;
+    entityType?: string;
+    entityId?: string;
+    facilityId?: string;
+    fromUtc?: Date;
+    toUtc?: Date;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: AuditLogRecord[]; total: number }> {
+    const where = `organization_id = $1
+      AND ($2::uuid IS NULL OR actor_user_id = $2)
+      AND ($3::text IS NULL OR action ILIKE '%' || $3 || '%')
+      AND ($4::text IS NULL OR entity_type = $4)
+      AND ($5::uuid IS NULL OR entity_id = $5)
+      AND ($6::uuid IS NULL OR facility_id = $6)
+      AND ($7::timestamptz IS NULL OR created_at >= $7)
+      AND ($8::timestamptz IS NULL OR created_at < $8)`;
+    const params = [
+      input.organizationId,
+      input.actorUserId ?? null,
+      input.action ?? null,
+      input.entityType ?? null,
+      input.entityId ?? null,
+      input.facilityId ?? null,
+      input.fromUtc?.toISOString() ?? null,
+      input.toUtc?.toISOString() ?? null,
+    ];
+    const count = await this.one(
+      `SELECT count(*)::int AS total FROM audit_logs WHERE ${where}`,
+      params,
+    );
+    const rows = await this.many(
+      `SELECT * FROM audit_logs WHERE ${where}
+       ORDER BY created_at DESC LIMIT $9 OFFSET $10`,
+      [...params, input.pageSize, (input.page - 1) * input.pageSize],
+    );
+    return { items: rows.map(mapAuditLog), total: Number(count?.["total"] ?? 0) };
   }
 
   async countBookedAppointments(input: {

@@ -142,6 +142,27 @@ and critical-result notification records (sending is Phase 7).
 Receptionist and billing get 403 on all clinical endpoints.
 Details: `docs/consultation-prescription-diagnostics.md`.
 
+## Billing, notifications, reports and audit
+
+Phase 7 API: service catalog, server-calculated invoices (integer
+minor units, per-line tax rounded half up, post-tax invoice
+discount) pulling consultation and diagnostic charges with
+double-billing source links, sequential invoice numbers at issue,
+partial payments with idempotency and overpayment rejection,
+receipt print data, refund request/approval by a different user,
+credit/debit adjustments, and cash/card/bank/mobile-banking/local
+payment methods. Notifications send through email/SMS/push/in-app
+adapters (console/memory by default, HTTP webhook when
+`NOTIFICATION_WEBHOOK_URL` is set) with delivery status, attempt
+failure logs, backoff retry and per-patient channel opt-out;
+critical staff in-app alerts are never suppressed. Daily dashboard
+aggregates, revenue/no-show/workload/queue-wait reports, async CSV/
+JSON export jobs, audit search with secret stripping, and
+approval-gated patient/organization data export bundles complete
+the phase. Receptionist has no billing permission; billing never
+sees clinical notes or results. Details:
+`docs/billing-notifications-reports.md`.
+
 ## Checks
 
 ```bash

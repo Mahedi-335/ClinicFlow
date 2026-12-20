@@ -31,6 +31,18 @@ import {
   type DiagnosticResultRecord,
   type EncounterRecord,
   type NotificationRecord,
+  type AuditLogRecord,
+  type DataExportRequestRecord,
+  type InvoiceAdjustmentRecord,
+  type InvoiceItemRecord,
+  type InvoiceRecord,
+  type NotificationAttemptRecord,
+  type NotificationFullRecord,
+  type NotificationPreferenceRecord,
+  type PaymentRecord,
+  type RefundRecord,
+  type ReportExportJobRecord,
+  type ServiceCatalogRecord,
   type ObservationRecord,
   type OrganizationRef,
   type PrescriptionItemRecord,
@@ -80,7 +92,22 @@ export class MemoryClinicStore implements ClinicStore {
   diagnosticOrders: DiagnosticOrderRecord[] = [];
   diagnosticOrderItems: DiagnosticOrderItemRecord[] = [];
   diagnosticResults: DiagnosticResultRecord[] = [];
-  notifications: NotificationRecord[] = [];
+  notifications: NotificationFullRecord[] = [];
+  serviceCatalog: ServiceCatalogRecord[] = [];
+  invoices: InvoiceRecord[] = [];
+  invoiceItems: InvoiceItemRecord[] = [];
+  invoiceAdjustments: InvoiceAdjustmentRecord[] = [];
+  payments: PaymentRecord[] = [];
+  refunds: RefundRecord[] = [];
+  notificationAttempts: NotificationAttemptRecord[] = [];
+  notificationPreferences: NotificationPreferenceRecord[] = [];
+  reportExportJobs: ReportExportJobRecord[] = [];
+  dataExportRequests: DataExportRequestRecord[] = [];
+  auditLogRecords: AuditLogRecord[] = [];
+  private invoiceSequences = new Map<string, number>();
+  private auditCounter = 0;
+  /** Delivery fields for reminder rows (same table in PostgreSQL). */
+  private reminderDelivery = new Map<string, Partial<NotificationFullRecord>>();
   private prescriptionSequences = new Map<string, number>();
   private tokenSequences = new Map<string, number>();
   bookedAppointments: Array<{
@@ -100,6 +127,18 @@ export class MemoryClinicStore implements ClinicStore {
 
   async audit(event: AuditEvent): Promise<void> {
     this.auditEvents.push(event);
+    this.auditCounter += 1;
+    this.auditLogRecords.push({
+      id: `00000000-0000-4000-8000-${String(this.auditCounter).padStart(12, "0")}`,
+      organizationId: event.organizationId,
+      facilityId: event.facilityId ?? null,
+      actorUserId: event.actorUserId ?? null,
+      action: event.action,
+      entityType: event.entityType,
+      entityId: event.entityId ?? null,
+      after: event.after ?? null,
+      createdAt: new Date(),
+    });
   }
 
   async listAuditActions(organizationId: string): Promise<string[]> {
@@ -1373,7 +1412,20 @@ export class MemoryClinicStore implements ClinicStore {
     ) {
       return false;
     }
-    this.notifications.push(notification);
+    this.notifications.push({
+      ...notification,
+      appointmentId: null,
+      attemptCount: 0,
+      maxAttempts: 5,
+      nextAttemptAt: null,
+      lastAttemptAt: null,
+      deliveredAt: null,
+      failureReason: null,
+      recipientAddress: null,
+      critical: notification.templateCode === "diagnostic_result_critical",
+      sentAt: null,
+      updatedAt: notification.createdAt,
+    });
     return true;
   }
 
@@ -1385,6 +1437,604 @@ export class MemoryClinicStore implements ClinicStore {
       (n) =>
         n.organizationId === organizationId && (!templateCode || n.templateCode === templateCode),
     );
+  }
+
+  /* Billing (Phase 7) --------------------------------------------- */
+
+  async createServiceCatalogItem(item: ServiceCatalogRecord): Promise<void> {
+    if (
+      this.serviceCatalog.some(
+        (i) => i.organizationId === item.organizationId && i.code === item.code,
+      )
+    ) {
+      throw new ClinicStoreConflict("service code already exists");
+    }
+    this.serviceCatalog.push(item);
+  }
+
+  async findServiceCatalogItem(
+    organizationId: string,
+    itemId: string,
+  ): Promise<ServiceCatalogRecord | null> {
+    return (
+      this.serviceCatalog.find((i) => i.organizationId === organizationId && i.id === itemId) ??
+      null
+    );
+  }
+
+  async listServiceCatalogItems(input: {
+    organizationId: string;
+    facilityId?: string;
+    category?: string;
+    status?: string;
+    query?: string;
+  }): Promise<ServiceCatalogRecord[]> {
+    const query = input.query?.toLowerCase();
+    return this.serviceCatalog.filter(
+      (i) =>
+        i.organizationId === input.organizationId &&
+        (!input.facilityId || i.facilityId === null || i.facilityId === input.facilityId) &&
+        (!input.category || i.category === input.category) &&
+        (!input.status || i.status === input.status) &&
+        (!query || i.name.toLowerCase().includes(query) || i.code.toLowerCase().includes(query)),
+    );
+  }
+
+  async updateServiceCatalogItem(
+    organizationId: string,
+    itemId: string,
+    expectedVersion: number,
+    patch: Partial<ServiceCatalogRecord>,
+  ): Promise<ServiceCatalogRecord | null> {
+    const item = await this.findServiceCatalogItem(organizationId, itemId);
+    if (!item || item.version !== expectedVersion) return null;
+    Object.assign(item, patch, { version: item.version + 1, updatedAt: new Date() });
+    return item;
+  }
+
+  async allocateInvoiceNumberValue(organizationId: string): Promise<number> {
+    const next = (this.invoiceSequences.get(organizationId) ?? 0) + 1;
+    this.invoiceSequences.set(organizationId, next);
+    return next;
+  }
+
+  async createInvoice(invoice: InvoiceRecord, items: InvoiceItemRecord[]): Promise<void> {
+    for (const item of items) {
+      if (
+        item.sourceId &&
+        this.invoiceItems.some(
+          (i) =>
+            i.organizationId === item.organizationId &&
+            i.sourceType === item.sourceType &&
+            i.sourceId === item.sourceId,
+        )
+      ) {
+        throw new ClinicStoreConflict("charge already billed");
+      }
+    }
+    this.invoices.push(invoice);
+    this.invoiceItems.push(...items);
+  }
+
+  async findInvoice(organizationId: string, invoiceId: string): Promise<InvoiceRecord | null> {
+    return (
+      this.invoices.find((i) => i.organizationId === organizationId && i.id === invoiceId) ?? null
+    );
+  }
+
+  async listInvoices(input: {
+    organizationId: string;
+    facilityId?: string;
+    patientId?: string;
+    status?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: InvoiceRecord[]; total: number }> {
+    const all = this.invoices
+      .filter(
+        (i) =>
+          i.organizationId === input.organizationId &&
+          (!input.facilityId || i.facilityId === input.facilityId) &&
+          (!input.patientId || i.patientId === input.patientId) &&
+          (!input.status || i.status === input.status),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const start = (input.page - 1) * input.pageSize;
+    return { items: all.slice(start, start + input.pageSize), total: all.length };
+  }
+
+  async listInvoicesInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<InvoiceRecord[]> {
+    return this.invoices.filter(
+      (i) =>
+        i.organizationId === input.organizationId &&
+        (!input.facilityId || i.facilityId === input.facilityId) &&
+        i.createdAt >= input.fromUtc &&
+        i.createdAt < input.toUtc,
+    );
+  }
+
+  async listInvoiceItems(organizationId: string, invoiceId: string): Promise<InvoiceItemRecord[]> {
+    return this.invoiceItems
+      .filter((i) => i.organizationId === organizationId && i.invoiceId === invoiceId)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async updateInvoiceDraft(
+    organizationId: string,
+    invoiceId: string,
+    expectedVersion: number,
+    patch: Partial<InvoiceRecord>,
+    items: InvoiceItemRecord[] | null,
+  ): Promise<InvoiceRecord | null> {
+    const invoice = await this.findInvoice(organizationId, invoiceId);
+    if (!invoice || invoice.status !== "draft" || invoice.version !== expectedVersion) {
+      return null;
+    }
+    if (items) {
+      for (const item of items) {
+        if (
+          item.sourceId &&
+          this.invoiceItems.some(
+            (i) =>
+              i.invoiceId !== invoiceId &&
+              i.organizationId === item.organizationId &&
+              i.sourceType === item.sourceType &&
+              i.sourceId === item.sourceId,
+          )
+        ) {
+          throw new ClinicStoreConflict("charge already billed");
+        }
+      }
+      this.invoiceItems = this.invoiceItems.filter((i) => i.invoiceId !== invoiceId);
+      this.invoiceItems.push(...items);
+    }
+    Object.assign(invoice, patch, { version: invoice.version + 1, updatedAt: new Date() });
+    return invoice;
+  }
+
+  async updateInvoice(
+    organizationId: string,
+    invoiceId: string,
+    patch: Partial<InvoiceRecord>,
+  ): Promise<InvoiceRecord | null> {
+    const invoice = await this.findInvoice(organizationId, invoiceId);
+    if (!invoice) return null;
+    Object.assign(invoice, patch, { version: invoice.version + 1, updatedAt: new Date() });
+    return invoice;
+  }
+
+  async clearInvoiceItemSources(organizationId: string, invoiceId: string): Promise<void> {
+    for (const item of this.invoiceItems) {
+      if (item.organizationId === organizationId && item.invoiceId === invoiceId) {
+        item.sourceType = null;
+        item.sourceId = null;
+      }
+    }
+  }
+
+  async findInvoiceItemBySource(
+    organizationId: string,
+    sourceType: string,
+    sourceId: string,
+  ): Promise<InvoiceItemRecord | null> {
+    return (
+      this.invoiceItems.find(
+        (i) =>
+          i.organizationId === organizationId &&
+          i.sourceType === sourceType &&
+          i.sourceId === sourceId,
+      ) ?? null
+    );
+  }
+
+  async createInvoiceAdjustment(adjustment: InvoiceAdjustmentRecord): Promise<void> {
+    this.invoiceAdjustments.push(adjustment);
+  }
+
+  async listInvoiceAdjustments(
+    organizationId: string,
+    invoiceId: string,
+  ): Promise<InvoiceAdjustmentRecord[]> {
+    return this.invoiceAdjustments.filter(
+      (a) => a.organizationId === organizationId && a.invoiceId === invoiceId,
+    );
+  }
+
+  async createPayment(payment: PaymentRecord): Promise<void> {
+    if (
+      payment.idempotencyKey &&
+      this.payments.some(
+        (p) =>
+          p.organizationId === payment.organizationId &&
+          p.idempotencyKey === payment.idempotencyKey,
+      )
+    ) {
+      throw new ClinicStoreConflict("payment already recorded");
+    }
+    this.payments.push(payment);
+  }
+
+  async findPaymentByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<PaymentRecord | null> {
+    return (
+      this.payments.find(
+        (p) => p.organizationId === organizationId && p.idempotencyKey === idempotencyKey,
+      ) ?? null
+    );
+  }
+
+  async listPayments(organizationId: string, invoiceId: string): Promise<PaymentRecord[]> {
+    return this.payments
+      .filter((p) => p.organizationId === organizationId && p.invoiceId === invoiceId)
+      .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());
+  }
+
+  async listPaymentsInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<PaymentRecord[]> {
+    return this.payments.filter(
+      (p) =>
+        p.organizationId === input.organizationId &&
+        (!input.facilityId || p.facilityId === input.facilityId) &&
+        p.receivedAt >= input.fromUtc &&
+        p.receivedAt < input.toUtc,
+    );
+  }
+
+  async createRefund(refund: RefundRecord): Promise<void> {
+    if (
+      refund.idempotencyKey &&
+      this.refunds.some(
+        (r) =>
+          r.organizationId === refund.organizationId && r.idempotencyKey === refund.idempotencyKey,
+      )
+    ) {
+      throw new ClinicStoreConflict("refund already requested");
+    }
+    this.refunds.push(refund);
+  }
+
+  async findRefund(organizationId: string, refundId: string): Promise<RefundRecord | null> {
+    return (
+      this.refunds.find((r) => r.organizationId === organizationId && r.id === refundId) ?? null
+    );
+  }
+
+  async findRefundByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<RefundRecord | null> {
+    return (
+      this.refunds.find(
+        (r) => r.organizationId === organizationId && r.idempotencyKey === idempotencyKey,
+      ) ?? null
+    );
+  }
+
+  async listRefunds(organizationId: string, invoiceId: string): Promise<RefundRecord[]> {
+    return this.refunds
+      .filter((r) => r.organizationId === organizationId && r.invoiceId === invoiceId)
+      .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime());
+  }
+
+  async listRefundsInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromUtc: Date;
+    toUtc: Date;
+  }): Promise<RefundRecord[]> {
+    return this.refunds.filter(
+      (r) =>
+        r.organizationId === input.organizationId &&
+        (!input.facilityId || r.facilityId === input.facilityId) &&
+        (r.refundedAt ?? r.createdAt) >= input.fromUtc &&
+        (r.refundedAt ?? r.createdAt) < input.toUtc,
+    );
+  }
+
+  async updateRefund(
+    organizationId: string,
+    refundId: string,
+    patch: Partial<RefundRecord>,
+  ): Promise<RefundRecord | null> {
+    const refund = await this.findRefund(organizationId, refundId);
+    if (!refund) return null;
+    Object.assign(refund, patch, { version: refund.version + 1, updatedAt: new Date() });
+    return refund;
+  }
+
+  /* Notifications delivery (Phase 7) ------------------------------ */
+
+  private reminderAsNotification(reminder: ReminderRecord): NotificationFullRecord {
+    const extra = this.reminderDelivery.get(reminder.id) ?? {};
+    return {
+      id: reminder.id,
+      organizationId: reminder.organizationId,
+      facilityId: reminder.facilityId,
+      recipientUserId: null,
+      patientId: reminder.patientId,
+      appointmentId: reminder.appointmentId,
+      channel: reminder.channel,
+      status: reminder.status,
+      templateCode: reminder.templateCode,
+      title: reminder.title,
+      body: reminder.body,
+      payload: { appointmentId: reminder.appointmentId },
+      scheduledAt: reminder.scheduledAt,
+      dedupeKey: reminder.dedupeKey,
+      attemptCount: 0,
+      maxAttempts: 5,
+      nextAttemptAt: null,
+      lastAttemptAt: null,
+      deliveredAt: null,
+      failureReason: null,
+      recipientAddress: null,
+      critical: false,
+      sentAt: null,
+      createdAt: reminder.createdAt,
+      updatedAt: reminder.updatedAt,
+      ...extra,
+    };
+  }
+
+  private allNotifications(organizationId: string): NotificationFullRecord[] {
+    return [
+      ...this.notifications.filter((n) => n.organizationId === organizationId),
+      ...this.reminders
+        .filter((r) => r.organizationId === organizationId)
+        .map((r) => this.reminderAsNotification(r)),
+    ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async createNotificationFull(notification: NotificationFullRecord): Promise<boolean> {
+    if (
+      notification.dedupeKey &&
+      this.allNotifications(notification.organizationId).some(
+        (n) => n.dedupeKey === notification.dedupeKey,
+      )
+    ) {
+      return false;
+    }
+    this.notifications.push(notification);
+    return true;
+  }
+
+  async findNotification(
+    organizationId: string,
+    notificationId: string,
+  ): Promise<NotificationFullRecord | null> {
+    return this.allNotifications(organizationId).find((n) => n.id === notificationId) ?? null;
+  }
+
+  async listNotificationsFull(input: {
+    organizationId: string;
+    facilityId?: string;
+    patientId?: string;
+    channel?: string;
+    status?: string;
+    templateCode?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: NotificationFullRecord[]; total: number }> {
+    const all = this.allNotifications(input.organizationId).filter(
+      (n) =>
+        (!input.facilityId || n.facilityId === input.facilityId) &&
+        (!input.patientId || n.patientId === input.patientId) &&
+        (!input.channel || n.channel === input.channel) &&
+        (!input.status || n.status === input.status) &&
+        (!input.templateCode || n.templateCode === input.templateCode),
+    );
+    const start = (input.page - 1) * input.pageSize;
+    return { items: all.slice(start, start + input.pageSize), total: all.length };
+  }
+
+  async listDueNotifications(
+    organizationId: string,
+    asOf: Date,
+    limit: number,
+  ): Promise<NotificationFullRecord[]> {
+    return this.allNotifications(organizationId)
+      .filter((n) => {
+        if (n.status === "scheduled" || n.status === "pending") {
+          return !n.scheduledAt || n.scheduledAt <= asOf;
+        }
+        if (n.status === "failed") {
+          return n.nextAttemptAt !== null && n.nextAttemptAt <= asOf;
+        }
+        return false;
+      })
+      .sort(
+        (a, b) =>
+          (a.scheduledAt ?? a.createdAt).getTime() - (b.scheduledAt ?? b.createdAt).getTime(),
+      )
+      .slice(0, limit);
+  }
+
+  async updateNotification(
+    organizationId: string,
+    notificationId: string,
+    patch: Partial<NotificationFullRecord>,
+  ): Promise<NotificationFullRecord | null> {
+    const direct = this.notifications.find(
+      (n) => n.organizationId === organizationId && n.id === notificationId,
+    );
+    if (direct) {
+      Object.assign(direct, patch, { updatedAt: new Date() });
+      return direct;
+    }
+    const reminder = this.reminders.find(
+      (r) => r.organizationId === organizationId && r.id === notificationId,
+    );
+    if (!reminder) return null;
+    if (patch.status) reminder.status = patch.status;
+    if (patch.scheduledAt !== undefined) reminder.scheduledAt = patch.scheduledAt;
+    reminder.updatedAt = new Date();
+    this.reminderDelivery.set(notificationId, {
+      ...(this.reminderDelivery.get(notificationId) ?? {}),
+      ...patch,
+      updatedAt: new Date(),
+    });
+    return this.reminderAsNotification(reminder);
+  }
+
+  async createNotificationAttempt(attempt: NotificationAttemptRecord): Promise<void> {
+    this.notificationAttempts.push(attempt);
+  }
+
+  async listNotificationAttempts(
+    organizationId: string,
+    notificationId: string,
+  ): Promise<NotificationAttemptRecord[]> {
+    return this.notificationAttempts
+      .filter((a) => a.organizationId === organizationId && a.notificationId === notificationId)
+      .sort((a, b) => a.attemptNumber - b.attemptNumber);
+  }
+
+  async upsertNotificationPreference(
+    preference: NotificationPreferenceRecord,
+  ): Promise<NotificationPreferenceRecord> {
+    const existing = this.notificationPreferences.find(
+      (p) =>
+        p.organizationId === preference.organizationId &&
+        p.patientId === preference.patientId &&
+        p.channel === preference.channel,
+    );
+    if (existing) {
+      existing.optedOut = preference.optedOut;
+      existing.updatedByUserId = preference.updatedByUserId;
+      existing.updatedAt = new Date();
+      return existing;
+    }
+    this.notificationPreferences.push(preference);
+    return preference;
+  }
+
+  async listNotificationPreferences(
+    organizationId: string,
+    patientId: string,
+  ): Promise<NotificationPreferenceRecord[]> {
+    return this.notificationPreferences.filter(
+      (p) => p.organizationId === organizationId && p.patientId === patientId,
+    );
+  }
+
+  /* Reports, exports, audit (Phase 7) ---------------------------- */
+
+  async listQueueEntriesInRange(input: {
+    organizationId: string;
+    facilityId?: string;
+    fromDate: string;
+    toDate: string;
+  }): Promise<QueueEntryRecord[]> {
+    return this.queueEntries.filter(
+      (e) =>
+        e.organizationId === input.organizationId &&
+        (!input.facilityId || e.facilityId === input.facilityId) &&
+        e.serviceDate >= input.fromDate &&
+        e.serviceDate <= input.toDate,
+    );
+  }
+
+  async createReportExportJob(job: ReportExportJobRecord): Promise<void> {
+    this.reportExportJobs.push(job);
+  }
+
+  async findReportExportJob(
+    organizationId: string,
+    jobId: string,
+  ): Promise<ReportExportJobRecord | null> {
+    return (
+      this.reportExportJobs.find((j) => j.organizationId === organizationId && j.id === jobId) ??
+      null
+    );
+  }
+
+  async listReportExportJobs(organizationId: string): Promise<ReportExportJobRecord[]> {
+    return this.reportExportJobs
+      .filter((j) => j.organizationId === organizationId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async updateReportExportJob(
+    organizationId: string,
+    jobId: string,
+    patch: Partial<ReportExportJobRecord>,
+  ): Promise<ReportExportJobRecord | null> {
+    const job = await this.findReportExportJob(organizationId, jobId);
+    if (!job) return null;
+    Object.assign(job, patch);
+    return job;
+  }
+
+  async createDataExportRequest(request: DataExportRequestRecord): Promise<void> {
+    this.dataExportRequests.push(request);
+  }
+
+  async findDataExportRequest(
+    organizationId: string,
+    requestId: string,
+  ): Promise<DataExportRequestRecord | null> {
+    return (
+      this.dataExportRequests.find(
+        (r) => r.organizationId === organizationId && r.id === requestId,
+      ) ?? null
+    );
+  }
+
+  async listDataExportRequests(organizationId: string): Promise<DataExportRequestRecord[]> {
+    return this.dataExportRequests
+      .filter((r) => r.organizationId === organizationId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async updateDataExportRequest(
+    organizationId: string,
+    requestId: string,
+    patch: Partial<DataExportRequestRecord>,
+  ): Promise<DataExportRequestRecord | null> {
+    const request = await this.findDataExportRequest(organizationId, requestId);
+    if (!request) return null;
+    Object.assign(request, patch, { updatedAt: new Date() });
+    return request;
+  }
+
+  async searchAuditLogs(input: {
+    organizationId: string;
+    actorUserId?: string;
+    action?: string;
+    entityType?: string;
+    entityId?: string;
+    facilityId?: string;
+    fromUtc?: Date;
+    toUtc?: Date;
+    page: number;
+    pageSize: number;
+  }): Promise<{ items: AuditLogRecord[]; total: number }> {
+    const all = this.auditLogRecords
+      .filter(
+        (a) =>
+          a.organizationId === input.organizationId &&
+          (!input.actorUserId || a.actorUserId === input.actorUserId) &&
+          (!input.action || a.action.includes(input.action)) &&
+          (!input.entityType || a.entityType === input.entityType) &&
+          (!input.entityId || a.entityId === input.entityId) &&
+          (!input.facilityId || a.facilityId === input.facilityId) &&
+          (!input.fromUtc || a.createdAt >= input.fromUtc) &&
+          (!input.toUtc || a.createdAt < input.toUtc),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const start = (input.page - 1) * input.pageSize;
+    return { items: all.slice(start, start + input.pageSize), total: all.length };
   }
 
   async countBookedAppointments(input: {
