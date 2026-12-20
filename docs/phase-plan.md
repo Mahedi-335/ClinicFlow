@@ -1,0 +1,231 @@
+# ClinicFlow — Step Forward: Architecture Decision + Phase Plan
+
+**Repository:** Mahedi-335/ClinicFlow (private, `main` + `dev`)
+**Working rule:** Build in `dev` only. One phase, one push, simple human commit line, wait for CI, fix CI before next phase. `main` stays untouched until Mahedi says release/merge.
+**Source specs:** PRD v1.0, Database Architecture Specification, UI Architecture Specification
+
+## Recommended stack — decision for Mahedi to approve
+
+| Part | Choice | Why |
+|---|---|---|
+| Backend API | NestJS + TypeScript, modular monolith | Strong modules for RBAC/audit, no microservice complexity in MVP; backend stays because the application needs multi-tenant clinic data, appointments, queue, billing and audit |
+| Database | PostgreSQL + Drizzle ORM + SQL migrations | Real RLS, constraints, exclusion checks for appointment conflicts; migrations stay readable SQL |
+| Cache/queue/realtime | Redis + BullMQ + WebSocket gateway | Queue display sync, notifications, report jobs |
+| Web clinic app | **Skipped for now** | Mahedi decision, 20 Dec 2026: work for the application only; web can be added later against the same API |
+| Android application | Flutter + GetX | Mahedi's strongest mobile stack; premium role-specific application is the only client in this build |
+| Patient app | Later release, Flutter | PRD puts patient portal in Release 2; medicine/appointment patient side connects then |
+| Documents | Private S3-compatible object storage | Prescriptions/reports never stored as DB blobs; signed short-lived URLs only |
+| Auth | Email/password Argon2id, rotating refresh tokens, TOTP MFA | Clinic-grade sessions without depending on a third-party identity vendor in MVP |
+| Tests/CI | Vitest, Flutter tests, GitHub Actions | Definition of Done from PRD enforced per phase |
+| Deployment | Docker, managed PostgreSQL, encrypted backups | Pilot-ready without Kubernetes cost/complexity |
+
+### Architecture rules locked from the specs
+
+- Every tenant-owned row carries `organization_id`; facility rows also carry `facility_id`.
+- Tenant context comes from authenticated membership, never from a client-supplied organization id.
+- PostgreSQL Row-Level Security plus backend permission checks; hiding a button is never security.
+- Clinical notes and signed prescriptions are versioned/amended, never silently overwritten.
+- Money uses integer minor units; invoice totals are server-calculated; payments/refunds are traceable ledger entries.
+- Appointment overlap and queue token uniqueness are enforced transactionally in the database, not only in app code.
+- Audit log is append-only; sensitive reads and break-glass access are audited.
+- No autonomous diagnosis, treatment, prescription approval, or unsupervised medication change.
+
+## Monorepo shape for first push
+
+```text
+ClinicFlow/
+  apps/
+    mobile/       Flutter Android application (only client for now)
+  services/
+    api/          NestJS API + WebSocket + workers
+  packages/
+    shared/       Shared types, permission codes, validation schemas
+  docs/
+    prd.md
+    database-architecture.md
+    ui-architecture.md
+    architecture-decisions.md
+    phase-plan.md
+  infra/
+    docker/       Local PostgreSQL/Redis/object-storage compose
+  .github/workflows/  CI (added through a route that can edit workflow files)
+```
+
+## Markable phase checklist — 138 items
+
+### Phase 0 — Decisions and spec lock (10)
+
+- [ ] Stack approved by Mahedi
+- [ ] Monorepo shape approved
+- [ ] PRD saved into repo docs
+- [ ] Database architecture saved into repo docs
+- [ ] UI architecture saved into repo docs
+- [ ] Architecture decisions recorded
+- [ ] MVP scope frozen to PRD Release 1
+- [ ] Permission code list frozen
+- [ ] Naming, timezone, currency, locale defaults recorded
+- [ ] Phase plan and progress counting rule committed to dev
+
+### Phase 1 — Monorepo, tooling, CI, local infra (12)
+
+- [ ] Workspace package manager and shared TypeScript config
+- [ ] NestJS API skeleton with health endpoint
+- [ ] OpenAPI contract and generated mobile API client
+- [ ] Flutter mobile skeleton with role shell
+- [ ] Shared package for types/permissions/schemas
+- [ ] Docker compose: PostgreSQL, Redis, object storage
+- [ ] Environment example files with no secrets
+- [ ] Lint, format, typecheck scripts
+- [ ] Unit test runners wired
+- [ ] CI workflow running lint/typecheck/tests
+- [ ] README with local run instructions
+- [ ] One-command local startup verified
+
+### Phase 2 — Database schema, migrations, tenant isolation (14)
+
+- [ ] Organizations and facilities tables
+- [ ] Users, memberships, roles, permissions tables
+- [ ] Patients, contacts, identifiers tables
+- [ ] Practitioners, departments, rooms, availability tables
+- [ ] Appointments and status history tables
+- [ ] Queues and queue entries tables
+- [ ] Encounters, observations, clinical notes tables
+- [ ] Prescriptions and prescription items tables
+- [ ] Diagnostic orders, results, catalog tables
+- [ ] Invoices, items, payments, refunds tables
+- [ ] Documents, notifications, audit logs tables
+- [ ] Tenant-scoped unique constraints and foreign keys
+- [ ] Row-Level Security policies
+- [ ] Cross-tenant isolation integration tests
+
+### Phase 3 — Auth, organization setup, RBAC (14)
+
+- [ ] Register organization and owner
+- [ ] Login/logout with secure sessions
+- [ ] Refresh token rotation and revocation
+- [ ] Password reset flow
+- [ ] TOTP MFA enrolment and verification
+- [ ] User invitation and activation
+- [ ] Account suspension and access revocation
+- [ ] System roles and permission seeding
+- [ ] Organization role assignment, facility-scoped
+- [ ] Backend permission guard on every protected route
+- [ ] Facility setup wizard API
+- [ ] Departments and rooms management API
+- [ ] Module enable/disable configuration
+- [ ] Auth and permission audit events
+
+### Phase 4 — Patients, practitioners, scheduling setup (12)
+
+- [ ] Patient registration with organization patient number
+- [ ] Patient search with indexed lookup
+- [ ] Duplicate patient warning without auto-merge
+- [ ] Patient profile, contacts, emergency contact
+- [ ] Allergies, conditions, medical history
+- [ ] Patient documents upload to private storage
+- [ ] Practitioner profiles and credentials
+- [ ] Practitioner facility/department/room assignment
+- [ ] Weekly availability and consultation duration
+- [ ] Leave, holiday, and exception handling
+- [ ] Capacity rules per practitioner/facility
+- [ ] Restricted-field permission checks
+
+### Phase 5 — Appointments and live queue (12)
+
+- [ ] Available slot calculation
+- [ ] Create appointment with conflict rejection
+- [ ] Walk-in appointment creation
+- [ ] Reschedule and cancel with history
+- [ ] Appointment status lifecycle
+- [ ] Check-in creates queue entry
+- [ ] Atomic token number generation
+- [ ] Call next, recall, skip, serving, complete
+- [ ] Privacy-safe waiting-room display data
+- [ ] WebSocket queue synchronisation
+- [ ] No-show tracking
+- [ ] Appointment reminder scheduling
+
+### Phase 6 — Consultation, prescription, diagnostics (14)
+
+- [ ] Encounter start from appointment/queue
+- [ ] Chief complaint, symptoms, history capture
+- [ ] Vital signs observations
+- [ ] Examination, assessment, care plan notes
+- [ ] Draft vs finalized note states
+- [ ] Sign/finalize with version preservation
+- [ ] Amendment workflow preserving original
+- [ ] Prescription builder API
+- [ ] Medication items: dosage, route, frequency, duration
+- [ ] Signed prescription versioning and print/export data
+- [ ] Diagnostic order creation
+- [ ] Specimen and processing status flow
+- [ ] Result entry separate from result authorization
+- [ ] Result amendment history and notification
+
+### Phase 7 — Billing, notifications, reports, audit (12)
+
+- [ ] Service catalog and consultation/diagnostic charges
+- [ ] Server-calculated invoices with tax/discount
+- [ ] Partial payments and outstanding balance
+- [ ] Receipt generation data
+- [ ] Refund approval with traceable entries
+- [ ] Cash/card/bank/local payment methods
+- [ ] Email/SMS/push notification adapters with delivery status
+- [ ] Notification retry, failure log, consent/opt-out
+- [ ] Daily operations dashboard aggregates
+- [ ] Revenue, no-show, workload, queue reports
+- [ ] Async report export jobs
+- [ ] Audit search and data export request handling
+
+### Phase 8 — Premium Flutter application UI (16)
+
+- [ ] Premium app icon, splash, navy/teal design system
+- [ ] Login, MFA, organization setup screens
+- [ ] Role-based navigation: doctor, receptionist, nurse, administrator
+- [ ] Dashboard: today appointments, queue, consultations, revenue, balances
+- [ ] Patient directory, search, registration, duplicate warning
+- [ ] Patient profile chronological timeline
+- [ ] Appointment calendar and booking/reschedule/cancel/check-in
+- [ ] Queue management and privacy-safe waiting display mode
+- [ ] Doctor workspace: history, complaint, vitals, notes, care plan
+- [ ] Prescription builder with preview, sign, print/share export
+- [ ] Diagnostics orders, specimen, result entry/review screens
+- [ ] Billing, partial payment, refund approval, receipt screens
+- [ ] Reports, staff, departments, rooms, settings screens
+- [ ] Bangla + English, large-text and accessibility support
+- [ ] Empty/loading/error/permission/offline states everywhere
+- [ ] Phone screenshot contact sheet checked; no basic/cheap screen passes
+
+### Phase 9 — Application integration and role workflows (10)
+
+- [ ] Mobile API integration with secure token storage
+- [ ] Role-specific home and permission-filtered actions
+- [ ] Receptionist workflow: register, book, check-in, queue
+- [ ] Doctor workflow: call patient, consult, prescribe, follow-up
+- [ ] Nurse authorized clinical support workflow
+- [ ] Administrator operations and reports workflow
+- [ ] Live queue WebSocket synchronisation in app
+- [ ] Push notifications for queue, reminders, results
+- [ ] Unstable-network retry, draft saving, clear offline states
+- [ ] Real-phone end-to-end workflow test
+
+### Phase 10 — Hardening, backup, pilot release (12)
+
+- [ ] Security headers, rate limiting, secret management review
+- [ ] Dependency and vulnerability scanning
+- [ ] Penetration-test fixes for critical findings
+- [ ] Encrypted database backup schedule
+- [ ] Point-in-time recovery configuration where supported
+- [ ] Document storage backup
+- [ ] Restore drill with recorded RPO/RTO
+- [ ] Performance test against PRD targets
+- [ ] Cross-tenant and permission regression suite
+- [ ] Pilot clinic seed/demo data without real patient data
+- [ ] Deployment runbook and rollback plan
+- [ ] Mahedi approves dev-to-main release merge
+
+**Total: 138 checklist items. Progress is counted from this list only.**
+
+## Immediate next push after repo access is selected
+
+Phase 0 only: docs, architecture decisions, and this phase plan into `dev`, one simple human commit, then CI/access verification before Phase 1.
