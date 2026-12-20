@@ -712,11 +712,18 @@ export class SchedulingService {
         const facility = await tx.findFacility(principal.organizationId, input.facilityId);
         if (!facility) throw new ClinicError(400, "facility not found");
         const startsAt = input.startsAt ? new Date(input.startsAt) : new Date();
-        const endsAt = new Date(startsAt.getTime() + input.durationMinutes * 60_000);
         const todayLocal = utcToZonedParts(new Date(), facility.timezone).date;
         if (utcToZonedParts(startsAt, facility.timezone).date !== todayLocal) {
           throw new ClinicError(400, "walk-in appointment must be facility-local today");
         }
+        // Late-night walk-in: cap the end at facility-local day end so a
+        // 23:50 arrival with a 15-minute duration is not rejected for
+        // crossing midnight.
+        const dayEnd = new Date(
+          zonedTimeToUtc(todayLocal, "23:59", facility.timezone).getTime() + 59_000,
+        );
+        const requestedEnd = new Date(startsAt.getTime() + input.durationMinutes * 60_000);
+        const endsAt = requestedEnd > dayEnd && dayEnd > startsAt ? dayEnd : requestedEnd;
         // Walk-ins may arrive outside published sessions (doctor is
         // present), but session capacity still applies.
         const context = await this.validateBooking(tx, principal, {

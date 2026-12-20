@@ -280,7 +280,11 @@ describe("walk-in and queue", () => {
   it("walk-in creates appointment and atomic tokens 1, 2 in one call", async () => {
     const s = await setup();
     const receptionist = principal("receptionist");
+    // Facility-local today 10:00/10:20 Asia/Dhaka (UTC+6), so the test
+    // passes at any wall-clock time, including near midnight.
+    const dhakaToday = new Date(Date.now() + 6 * 60 * 60_000).toISOString().slice(0, 10);
     const first = await s.scheduling.createWalkIn(receptionist, {
+      startsAt: `${dhakaToday}T04:00:00.000Z`,
       patientId: s.patientIds[0],
       practitionerId: s.practitionerId,
       facilityId: FACILITY,
@@ -294,7 +298,7 @@ describe("walk-in and queue", () => {
       patientId: s.patientIds[1],
       practitionerId: s.practitionerId,
       facilityId: FACILITY,
-      startsAt: new Date(Date.now() + 20 * 60_000).toISOString(),
+      startsAt: `${dhakaToday}T04:20:00.000Z`,
       durationMinutes: 15,
       reasonCategory: "consultation",
       priority: 0,
