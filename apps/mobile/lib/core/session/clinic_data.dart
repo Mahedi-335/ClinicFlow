@@ -7,6 +7,7 @@ import '../api/queue_socket.dart';
 import '../models/models.dart';
 import '../repositories/api_repositories.dart';
 import '../repositories/repositories.dart';
+import 'reminder_settings.dart';
 import 'session.dart';
 
 /// Live data hub: loads role-permitted lists from the API, caches
@@ -24,6 +25,32 @@ class ClinicData extends GetxController {
   final ApiRepositories repositories;
   final DraftStore drafts;
   final CacheStore cache;
+  late final ReminderSettingsStore _reminderSettings =
+      ReminderSettingsStore(session.store);
+
+  /// Reminder timing chosen in More > Settings (its one owner
+  /// place). Live: persisted on this device and sent with booking,
+  /// confirm and reschedule. Demo: memory only, never stored.
+  final reminderPreset = ReminderPreset.dayAndTwoHours.obs;
+  bool _reminderPresetLoaded = false;
+
+  /// Load the stored preset once (live only). Demo keeps the
+  /// in-memory choice and never reads the live stored value.
+  Future<void> ensureReminderPresetLoaded() async {
+    if (!isLive || _reminderPresetLoaded) return;
+    try {
+      reminderPreset.value = await _reminderSettings.load();
+    } catch (_) {
+      // Unreadable storage falls back to the 24h + 2h default.
+    }
+    _reminderPresetLoaded = true;
+  }
+
+  Future<void> selectReminderPreset(ReminderPreset preset) async {
+    reminderPreset.value = preset;
+    _reminderPresetLoaded = true;
+    if (isLive) await _reminderSettings.save(preset);
+  }
 
   final online = true.obs;
   final loading = false.obs;
@@ -56,12 +83,16 @@ class ClinicData extends GetxController {
 
   Future<void> start() async {
     if (!isLive) {
+      // Demo never shows the live stored reminder choice.
+      reminderPreset.value = ReminderPreset.dayAndTwoHours;
+      _reminderPresetLoaded = false;
       // Demo session: drop any live lists/socket first so no live
       // patient data can show behind demo screens, then stay
       // completely offline (demo repositories only).
       await clearSessionState();
       return;
     }
+    await ensureReminderPresetLoaded();
     await _restoreCache();
     await loadAll();
     await _connectSocket();
@@ -81,6 +112,8 @@ class ClinicData extends GetxController {
     practitioners.clear();
     notifications.clear();
     notificationsError.value = null;
+    reminderPreset.value = ReminderPreset.dayAndTwoHours;
+    _reminderPresetLoaded = false;
     dashboard.clear();
     queueDisplay.clear();
     error.value = null;

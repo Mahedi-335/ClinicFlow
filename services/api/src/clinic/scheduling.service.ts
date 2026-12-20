@@ -911,6 +911,7 @@ export class SchedulingService {
     principal: Principal,
     appointmentId: string,
     meta: RequestMeta = {},
+    reminderOffsetsMinutes?: readonly number[],
   ): Promise<Record<string, unknown>> {
     return this.run(principal, async (tx) => {
       const appointment = await this.loadAppointment(tx, principal, appointmentId);
@@ -935,7 +936,7 @@ export class SchedulingService {
           patient,
           practitioner,
           facility,
-          DEFAULT_REMINDER_OFFSETS_MINUTES,
+          reminderOffsetsMinutes ?? DEFAULT_REMINDER_OFFSETS_MINUTES,
         );
       }
       await this.audit(
@@ -946,7 +947,12 @@ export class SchedulingService {
           action: "appointment.confirmed",
           entityType: "appointment",
           entityId: updated.id,
-          after: { remindersScheduled },
+          after: {
+            remindersScheduled,
+            reminderOffsetsMinutes: [
+              ...(reminderOffsetsMinutes ?? DEFAULT_REMINDER_OFFSETS_MINUTES),
+            ],
+          },
         },
         meta,
       );

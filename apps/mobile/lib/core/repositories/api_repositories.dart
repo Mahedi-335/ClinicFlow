@@ -335,6 +335,38 @@ class AppNotification {
   }
 }
 
+/// Patient notification channels, in profile display order. Values
+/// match the backend NOTIFICATION_CHANNELS enum exactly.
+const patientNotificationChannels = ['sms', 'email', 'push', 'in_app'];
+
+/// One patient's channel opt-outs from
+/// `GET /notifications/preferences/:patientId`. A channel with no
+/// stored row is enabled (the backend default); only an explicit
+/// opted-out row suppresses sending on that channel.
+class PatientNotificationPreferences {
+  const PatientNotificationPreferences({required this.optedOutByChannel});
+
+  final Map<String, bool> optedOutByChannel;
+
+  bool isEnabled(String channel) => !(optedOutByChannel[channel] ?? false);
+
+  PatientNotificationPreferences withChannel(String channel, bool enabled) =>
+      PatientNotificationPreferences(
+        optedOutByChannel: {...optedOutByChannel, channel: !enabled},
+      );
+
+  factory PatientNotificationPreferences.fromJson(
+    Map<String, dynamic> json,
+  ) =>
+      PatientNotificationPreferences(
+        optedOutByChannel: {
+          for (final row in asMapList(json['preferences']))
+            if (patientNotificationChannels.contains(row['channel']))
+              '${row['channel']}': row['optedOut'] == true,
+        },
+      );
+}
+
 /// Backend document rules (docs/patients-practitioners.md): PDF, PNG,
 /// JPEG or WebP only, 10 MB max, content sniffed server-side.
 const maxPatientDocumentBytes = 10 * 1024 * 1024;
@@ -799,6 +831,10 @@ class ApiRepositories {
     required DateTime endsAt,
     String reasonCategory = 'consultation',
     String? idempotencyKey,
+
+    /// Reminder offsets from More > Settings; null lets the backend
+    /// default (24h + 2h) apply, empty means no reminders.
+    List<int>? reminderOffsetsMinutes,
   }) async {
     final key = idempotencyKey ?? newIdempotencyKey('appointment');
     final json = asMap(
@@ -813,6 +849,8 @@ class ApiRepositories {
           'endsAt': endsAt.toUtc().toIso8601String(),
           'reasonCategory': reasonCategory,
           'status': 'confirmed',
+          if (reminderOffsetsMinutes != null)
+            'reminderOffsetsMinutes': reminderOffsetsMinutes,
           'idempotencyKey': key,
         },
       ),
@@ -853,16 +891,30 @@ class ApiRepositories {
     );
   }
 
+  /// POST /appointments/:id/confirm with the Settings reminder
+  /// offsets (null = backend default 24h + 2h, empty = none).
+  Future<void> confirmAppointment(
+    String id, {
+    List<int>? reminderOffsetsMinutes,
+  }) =>
+      appointmentAction(id, 'confirm', {
+        if (reminderOffsetsMinutes != null)
+          'reminderOffsetsMinutes': reminderOffsetsMinutes,
+      });
+
   Future<void> reschedule(
     String id, {
     required DateTime startsAt,
     required DateTime endsAt,
     String? reason,
+    List<int>? reminderOffsetsMinutes,
   }) =>
       appointmentAction(id, 'reschedule', {
         'startsAt': startsAt.toUtc().toIso8601String(),
         'endsAt': endsAt.toUtc().toIso8601String(),
         if (reason != null) 'reason': reason,
+        if (reminderOffsetsMinutes != null)
+          'reminderOffsetsMinutes': reminderOffsetsMinutes,
       });
 
   // Queues ----------------------------------------------------------
@@ -1303,26 +1355,12 @@ class ApiRepositories {
     );
   }
 
-  Future<List<Map<String, dynamic>>> staff() async =>
-      asMapList(await client.getJson(ApiPaths.users));
+  // Staff list/invite/roles/status live in staff_repository.dart
+  // (typed StaffMember extension on this class).
 
-  Future<void> inviteStaff({
-    required String email,
-    required String displayName,
-    required String role,
-    String? facilityId,
-  }) async {
-    await client.postJson(
-      '${ApiPaths.users}/invite',
-      body: {
-        'email': email,
-        'displayName': displayName,
-        'role': role,
-        if (facilityId != null) 'facilityId': facilityId,
-      },
-    );
-  }
-
+  // Typed department/room CRUD lives in facility_repository.dart
+  // (extension on this class). These untyped lists stay for the
+  // practitioner assignment editor.
   Future<List<Map<String, dynamic>>> departments() async =>
       asMapList(await client.getJson(ApiPaths.departments));
 
@@ -1347,13 +1385,32 @@ class ApiRepositories {
         asMap(await client.postJson('${ApiPaths.notifications}/$id/retry')),
       );
 
-  Future<Map<String, dynamic>> notificationPreferences(
+  /// GET /notifications/preferences/:patientId — channel opt-outs
+  /// for one patient. Backend needs patients.read or reports.read.
+  Future<PatientNotificationPreferences> notificationPreferences(
     String patientId,
   ) async =>
-      asMap(
-        await client
-            .getJson('${ApiPaths.notifications}/preferences/$patientId'),
+      PatientNotificationPreferences.fromJson(
+        asMap(
+          await client
+              .getJson('${ApiPaths.notifications}/preferences/$patientId'),
+        ),
       );
+
+  /// PUT /notifications/preferences/:patientId — set one channel's
+  /// opt-out. Backend needs patients.update or reports.read and
+  /// audits the change. Throws [ApiException] on failure so the
+  /// profile toggle can stay unchanged.
+  Future<void> setNotificationPreference(
+    String patientId, {
+    required String channel,
+    required bool optedOut,
+  }) async {
+    await client.putJson(
+      '${ApiPaths.notifications}/preferences/$patientId',
+      body: {'channel': channel, 'optedOut': optedOut},
+    );
+  }
 
   /// Device-token registration client stub. There is no backend
   /// device-token endpoint and no Firebase project yet, so this is

@@ -1,5 +1,6 @@
 import '../models/models.dart';
-import 'api_repositories.dart' show AppNotification;
+import 'api_repositories.dart'
+    show AppNotification, PatientNotificationPreferences;
 
 /// Repository boundary: Phase 8 ships demo implementations with clearly
 /// labelled demo data. Phase 9 swaps in API repositories (same
@@ -431,6 +432,28 @@ class DemoClinicData
       _demoNotifications[i] =
           _demoNotifications[i].copyWith(readAt: DateTime.now());
     }
+  }
+
+  // Demo patient notification preferences: local only, clearly
+  // labelled in the UI. Toggles mutate this map on the device;
+  // nothing is sent and no live preference is read or written.
+  final _demoNotificationPreferences = <String, Map<String, bool>>{};
+
+  PatientNotificationPreferences demoNotificationPreferences(
+    String patientId,
+  ) =>
+      PatientNotificationPreferences(
+        optedOutByChannel: Map.of(
+          _demoNotificationPreferences[patientId] ?? const {},
+        ),
+      );
+
+  void setDemoNotificationPreference(
+    String patientId, {
+    required String channel,
+    required bool optedOut,
+  }) {
+    (_demoNotificationPreferences[patientId] ??= {})[channel] = optedOut;
   }
 
   void retryDemoNotification(String id) {

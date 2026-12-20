@@ -36,22 +36,39 @@ fixes and regression tests.
 `npm run scan:deps` (`scripts/scan-deps.sh`) runs `npm audit
 --audit-level=high`, `npm outdated`, and `flutter pub outdated`.
 On this machine the npm audit endpoint is blocked by registry
-policy (`403 policy_denied`), so the scan **was not performed**
-here; the script exits 2 and says so instead of pretending clean.
-It must be run where registry access works (CI or Mahedi's PC)
-before pilot, and high/critical findings fixed or overridden.
+policy (`403 policy_denied`); the script exits 2 and says so
+instead of pretending clean.
 
-Outdated check on 20 Dec 2026 (no action taken; majors are
-deliberate upgrades, not drive-by bumps): NestJS 11.2.14 → 12.x
-available, TypeScript 5.9.3 → 7.x, Zod 3.25.76 → 4.x. Flutter:
-3 direct dependencies constrained below resolvable versions
-(see `flutter pub outdated`); transitive updates available.
-None of these is evidence of a vulnerability by itself.
+Update 20 Dec 2026 (dependency triage): Mahedi's PC audit reported
+1 high severity. It was identified here by querying the OSV
+advisory database for every package/version in `package-lock.json`
+(306 packages): exactly one match — **zod 3.25.76,
+GHSA-mrhx-c7xc-m3w5 / CVE-2023-54404 (HIGH)**, memory exhaustion
+when validating oversized arrays; fixed only in zod 4.6.6+ (no
+patched 3.x). Existing mitigations already capped every array
+schema with `.max(...)` and capped request body size, but the
+version was still flagged. Fix: `@clinicflow/shared` now depends
+on `zod ^4.6.6` (lockfile resolves 4.6.7, the only lockfile
+change) plus a one-line type fix in
+`services/api/src/auth/validate.ts` (Zod 4 issue paths are
+`PropertyKey[]`). No `npm audit fix --force`. `npm run check`
+(format, lint, typecheck, tests, build) passes, and a re-query of
+OSV over the updated lockfile returns zero vulnerabilities.
+Mahedi/CI should still re-run `npm audit` where the endpoint works
+to confirm zero, because that endpoint is blocked here.
+
+Outdated check on 20 Dec 2026 after the fix (majors are deliberate
+upgrades, not drive-by bumps; nothing else was bumped): NestJS
+11.2.14 → 12.x available, TypeScript 5.9.3 → 7.x. Flutter
+(`flutter pub outdated`): nothing upgradable within current
+constraints; only majors available (cupertino_icons 2.0.0,
+flutter_lints 6.0.0), deliberately not taken as a patch update.
 
 ## Residual risks (before real patient data)
 
 1. **External penetration test** by an independent tester.
-2. **npm audit** must actually run (blocked here) and in CI.
+2. **npm audit** re-run on Mahedi's PC/CI to confirm zero after
+   the zod 4.6.7 fix (endpoint blocked here; OSV re-scan is clean).
 3. Rate limiter is **in-memory per API instance**; multi-instance
    deployments need the Redis-backed implementation behind the
    same `RateLimiter` interface, or limits multiply per instance.

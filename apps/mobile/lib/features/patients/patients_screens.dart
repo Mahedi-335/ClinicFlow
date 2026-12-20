@@ -806,6 +806,10 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
   /// null = loaded, 'locked' = 403 for this role, 'error' = retryable.
   String? _documentsState;
 
+  PatientNotificationPreferences? _preferences;
+  String? _preferencesState;
+  String? _savingChannel;
+
   Patient get patient => widget.patient;
   ClinicData get _data => Get.find<ClinicData>();
   bool get _live => _data.isLive;
@@ -818,6 +822,8 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
     } else {
       _timeline = DemoClinicData.instance.timeline(patient.id);
       _documents = DemoClinicData.instance.documents(patient.id);
+      _preferences =
+          DemoClinicData.instance.demoNotificationPreferences(patient.id);
     }
   }
 
@@ -827,6 +833,7 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
     // Timeline and documents load independently; one failing must not
     // blank the other.
     final timelineFuture = repos.patientTimeline(patient);
+    final preferencesFuture = _loadPreferences();
     List<PatientDocument> documents = const [];
     String? documentsState;
     try {
@@ -837,6 +844,7 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
       documentsState = 'error';
     }
     final timeline = await timelineFuture;
+    await preferencesFuture;
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -845,6 +853,70 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
       _documents = documents;
       _documentsState = documentsState;
     });
+  }
+
+  /// Notification preferences load on their own: a failure here
+  /// must not blank the timeline or documents.
+  Future<void> _loadPreferences() async {
+    try {
+      final preferences =
+          await _data.repositories.notificationPreferences(patient.id);
+      if (!mounted) return;
+      setState(() {
+        _preferences = preferences;
+        _preferencesState = null;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _preferencesState = e.statusCode == 403 ? 'locked' : 'error',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _preferencesState = 'error');
+    }
+  }
+
+  /// Backend PUT needs patients.update (or reports.read); without it
+  /// the toggles are read-only instead of failing on tap.
+  bool get _canEditPreferences {
+    if (!_live) return true;
+    final session = _data.session;
+    if (session.user == null) return true;
+    return session.canAny(['patients.update', 'reports.read']);
+  }
+
+  Future<void> _toggleChannel(String channel, bool enabled) async {
+    final current = _preferences;
+    if (current == null || _savingChannel != null) return;
+    if (!_live) {
+      DemoClinicData.instance.setDemoNotificationPreference(
+        patient.id,
+        channel: channel,
+        optedOut: !enabled,
+      );
+      setState(() => _preferences = current.withChannel(channel, enabled));
+      showClinicSnack('demo_preference_saved'.tr);
+      return;
+    }
+    setState(() => _savingChannel = channel);
+    try {
+      await _data.repositories.setNotificationPreference(
+        patient.id,
+        channel: channel,
+        optedOut: !enabled,
+      );
+      if (!mounted) return;
+      setState(() => _preferences = current.withChannel(channel, enabled));
+      showClinicSnack('preference_saved'.tr);
+    } on ApiException catch (e) {
+      // Toggle stays as it was; the backend did not accept the change.
+      showClinicSnack(e.message);
+    } catch (_) {
+      showClinicSnack('could_not_load_preferences'.tr);
+    } finally {
+      if (mounted) setState(() => _savingChannel = null);
+    }
   }
 
   bool get _canUpload {
@@ -1110,6 +1182,17 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
           StateView.permission(),
         ],
         const SizedBox(height: Space.xl),
+        // Notification preferences live on the patient profile only
+        // (one thing, one place).
+        SectionHeader(
+          title: 'notification_preferences'.tr,
+          subtitle: _live
+              ? 'notification_preferences_sub'.tr
+              : 'demo_notification_preferences_sub'.tr,
+        ),
+        const SizedBox(height: Space.md),
+        _preferencesBody(),
+        const SizedBox(height: Space.xl),
         SectionHeader(
           title: 'documents'.tr,
           subtitle: 'documents_sub'.tr,
@@ -1124,6 +1207,60 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
         SectionHeader(title: 'timeline'.tr),
         const SizedBox(height: Space.md),
         _timelineBody(),
+      ],
+    );
+  }
+
+  Widget _preferencesBody() {
+    if (_preferencesState == 'locked') {
+      return _SimpleNote(
+        icon: Icons.lock_outline_rounded,
+        text: 'preferences_locked'.tr,
+      );
+    }
+    if (_preferencesState == 'error') {
+      return _SimpleNote(
+        icon: Icons.cloud_off_outlined,
+        text: 'could_not_load_preferences'.tr,
+        actionLabel: 'retry'.tr,
+        onAction: _loadPreferences,
+      );
+    }
+    final preferences = _preferences;
+    if (preferences == null) return const _SimpleLoading();
+    final editable = _canEditPreferences;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PremiumCard(
+          padding: const EdgeInsets.symmetric(vertical: Space.sm),
+          child: Column(
+            children: [
+              for (var i = 0; i < patientNotificationChannels.length; i++) ...[
+                if (i > 0) const Divider(height: 1, indent: 68),
+                _ChannelRow(
+                  channel: patientNotificationChannels[i],
+                  enabled:
+                      preferences.isEnabled(patientNotificationChannels[i]),
+                  saving: _savingChannel == patientNotificationChannels[i],
+                  onChanged: editable
+                      ? (value) => _toggleChannel(
+                            patientNotificationChannels[i],
+                            value,
+                          )
+                      : null,
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (!editable) ...[
+          const SizedBox(height: Space.md),
+          _SimpleNote(
+            icon: Icons.lock_outline_rounded,
+            text: 'preferences_read_only'.tr,
+          ),
+        ],
       ],
     );
   }
@@ -1207,6 +1344,97 @@ class _PatientProfileScreenState extends State<PatientProfileScreen> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// One channel toggle row: icon, name, on/off state, switch.
+class _ChannelRow extends StatelessWidget {
+  const _ChannelRow({
+    required this.channel,
+    required this.enabled,
+    required this.saving,
+    required this.onChanged,
+  });
+
+  final String channel;
+  final bool enabled;
+  final bool saving;
+  final ValueChanged<bool>? onChanged;
+
+  IconData get _icon => switch (channel) {
+        'sms' => Icons.sms_outlined,
+        'email' => Icons.mail_outline_rounded,
+        'push' => Icons.notifications_outlined,
+        _ => Icons.phone_android_outlined,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final label = 'channel_$channel'.tr;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.lg,
+          vertical: Space.sm,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: enabled ? ClinicColors.tealSoft : ClinicColors.surface,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Icon(
+                _icon,
+                size: 20,
+                color: enabled ? ClinicColors.tealDark : ClinicColors.slate,
+              ),
+            ),
+            const SizedBox(width: Space.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: ClinicColors.ink,
+                    ),
+                  ),
+                  Text(
+                    enabled ? 'channel_on'.tr : 'channel_off'.tr,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: Space.sm),
+            if (saving)
+              const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              )
+            else
+              Switch(
+                value: enabled,
+                onChanged: onChanged,
+                activeThumbColor: ClinicColors.tealDark,
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

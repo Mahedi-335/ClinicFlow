@@ -42,6 +42,7 @@ abstract final class StorageKeys {
   static const refreshToken = 'cf.refresh_token';
   static const organizationSlug = 'cf.organization_slug';
   static const facilityId = 'cf.facility_id';
+  static const reminderPreset = 'cf.reminder_preset';
   static String draft(String name) => 'cf.draft.$name';
   static String cache(String name) => 'cf.cache.$name';
 }

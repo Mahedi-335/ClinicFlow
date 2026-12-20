@@ -7,6 +7,8 @@ import '../../core/api/clinicflow_api_client.dart';
 import '../../core/repositories/api_repositories.dart';
 import '../../core/repositories/repositories.dart';
 import '../../core/session/clinic_data.dart';
+import '../../core/share/share_copy_buttons.dart';
+import '../../core/share/share_text.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
@@ -744,14 +746,94 @@ class _DashedDivider extends StatelessWidget {
   }
 }
 
-class ReceiptScreen extends StatelessWidget {
+class ReceiptScreen extends StatefulWidget {
   const ReceiptScreen({super.key, required this.invoice});
 
   final Invoice invoice;
 
   @override
+  State<ReceiptScreen> createState() => _ReceiptScreenState();
+}
+
+class _ReceiptScreenState extends State<ReceiptScreen> {
+  /// Live receipt payload (`GET /invoices/:id/receipt`), fetched once
+  /// so the preview and the shared text use server clinic, patient
+  /// and totals. Demo mode never fetches; the model is the source.
+  Map<String, dynamic>? _receiptData;
+  bool _fetching = false;
+
+  ClinicData? get _data =>
+      Get.isRegistered<ClinicData>() ? Get.find<ClinicData>() : null;
+
+  bool get _isLive => _data?.isLive ?? false;
+
+  String get _clinicName {
+    final data = _data;
+    if (data == null || !data.isLive) return 'Demo Care Clinic';
+    final clinic = _receiptData?['clinic'];
+    if (clinic is Map) {
+      final facility = '${clinic['facilityName'] ?? ''}'.trim();
+      if (facility.isNotEmpty) return facility;
+      final org = '${clinic['organizationName'] ?? ''}'.trim();
+      if (org.isNotEmpty) return org;
+    }
+    for (final facility in data.session.facilities) {
+      if (facility.id == data.facilityId && facility.name.isNotEmpty) {
+        return facility.name;
+      }
+    }
+    return 'ClinicFlow';
+  }
+
+  DateTime get _date {
+    final invoice = _receiptData?['invoice'];
+    if (invoice is Map) {
+      final issued = DateTime.tryParse('${invoice['issuedAt'] ?? ''}');
+      if (issued != null) return issued;
+    }
+    return widget.invoice.createdAt ?? DateTime.now();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isLive) _fetchReceiptData();
+  }
+
+  Future<void> _fetchReceiptData() async {
+    if (_fetching || _receiptData != null) return;
+    _fetching = true;
+    try {
+      final data = await _data!.repositories.receipt(widget.invoice.id);
+      if (mounted) setState(() => _receiptData = data);
+    } catch (_) {
+      // Preview and share fall back to the live invoice model;
+      // a later Share/Copy tap retries the fetch once more.
+    } finally {
+      _fetching = false;
+    }
+  }
+
+  /// Share/Copy text: live receipt data when available, otherwise
+  /// the invoice model (demo data, or live list data offline).
+  Future<String> _shareText() async {
+    final bangla = Get.locale?.languageCode == 'bn';
+    if (_isLive && _receiptData == null) await _fetchReceiptData();
+    final fromServer = _receiptData == null
+        ? null
+        : receiptShareTextFromReceiptData(_receiptData!, bangla: bangla);
+    return fromServer ??
+        receiptShareTextFromInvoice(
+          widget.invoice,
+          clinicName: _clinicName,
+          date: _date,
+          bangla: bangla,
+        );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final invoice = widget.invoice;
     final paidOff = invoice.balanceMinor <= 0;
     return ClinicPage(
       title: 'receipt_title'.tr,
@@ -778,10 +860,12 @@ class ReceiptScreen extends StatelessWidget {
                 children: [
                   const Center(child: BrandMark(size: 52, onDark: false)),
                   const SizedBox(height: Space.md),
-                  const Text(
-                    'Demo Care Clinic',
+                  Text(
+                    _clinicName,
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
                       fontSize: 19,
                       fontWeight: FontWeight.w800,
                       color: ClinicColors.navy,
@@ -789,7 +873,8 @@ class ReceiptScreen extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'Receipt ${invoice.number}',
+                    '${'receipt_title'.tr} ${invoice.number} · '
+                    '${shareDateLabel(_date)}',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -819,6 +904,18 @@ class ReceiptScreen extends StatelessWidget {
                   for (final line in invoice.lines)
                     _MoneyRow(label: line.label, minor: line.amountMinor),
                   const _DashedDivider(),
+                  if (invoice.discountMinor > 0 || invoice.taxMinor > 0)
+                    _MoneyRow(
+                      label: 'Subtotal',
+                      minor: invoice.subtotalMinor,
+                    ),
+                  if (invoice.discountMinor > 0)
+                    _MoneyRow(
+                      label: 'Discount',
+                      minor: -invoice.discountMinor,
+                    ),
+                  if (invoice.taxMinor > 0)
+                    _MoneyRow(label: 'Tax', minor: invoice.taxMinor),
                   _MoneyRow(
                     label: 'total'.tr,
                     minor: invoice.totalMinor,
@@ -912,40 +1009,12 @@ class ReceiptScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Space.lg),
-        if (largeText) ...[
-          OutlinedButton.icon(
-            onPressed: () =>
-                showClinicSnack('Receipt data is ready to print/share.'),
-            icon: const Icon(Icons.print_rounded),
-            label: Text('print'.tr),
-          ),
-          const SizedBox(height: Space.md),
-          OutlinedButton.icon(
-            onPressed: () => showClinicSnack('Receipt ready to share.'),
-            icon: const Icon(Icons.share_rounded),
-            label: Text('share'.tr),
-          ),
-        ] else
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () =>
-                      showClinicSnack('Receipt data is ready to print/share.'),
-                  icon: const Icon(Icons.print_rounded),
-                  label: Text('print'.tr),
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => showClinicSnack('Receipt ready to share.'),
-                  icon: const Icon(Icons.share_rounded),
-                  label: Text('share'.tr),
-                ),
-              ),
-            ],
-          ),
+        // The receipt screen is the one owner of receipt sharing:
+        // a text summary via Share, with Copy as the fallback.
+        ShareCopyButtons(
+          subject: '${'receipt_title'.tr} ${invoice.number}',
+          textProvider: _shareText,
+        ),
       ],
     );
   }

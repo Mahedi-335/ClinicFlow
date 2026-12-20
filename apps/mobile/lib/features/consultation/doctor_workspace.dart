@@ -6,6 +6,8 @@ import '../../core/models/models.dart';
 import '../../core/api/clinicflow_api_client.dart';
 import '../../core/repositories/repositories.dart';
 import '../../core/session/clinic_data.dart';
+import '../../core/share/share_copy_buttons.dart';
+import '../../core/share/share_text.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
@@ -1251,7 +1253,139 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
   String? _prescriptionNumber;
   bool _busy = false;
 
+  /// Live print-data payload for the signed prescription, fetched
+  /// once so the preview and the shared text use server clinic,
+  /// practitioner, advice and follow-up. Demo mode never fetches.
+  Map<String, dynamic>? _printData;
+  bool _fetchingPrintData = false;
+
+  static const _demoAdvice = 'Review in 14 days with fasting glucose report.';
+
   ClinicData get _data => Get.find<ClinicData>();
+
+  Map<String, dynamic> get _printRoot {
+    final data = _printData;
+    if (data == null) return const {};
+    final wrapped = asMap(data['printData']);
+    return wrapped.isNotEmpty ? wrapped : data;
+  }
+
+  String get _clinicName {
+    if (!_data.isLive) return 'Demo Care Clinic';
+    final clinic = asMap(_printRoot['clinic']);
+    final facility = '${clinic['facilityName'] ?? ''}'.trim();
+    if (facility.isNotEmpty) return facility;
+    final org = '${clinic['organizationName'] ?? ''}'.trim();
+    if (org.isNotEmpty) return org;
+    for (final f in _data.session.facilities) {
+      if (f.id == _data.facilityId && f.name.isNotEmpty) return f.name;
+    }
+    return 'ClinicFlow';
+  }
+
+  String get _doctorName {
+    if (!_data.isLive) return 'Dr. Farhana Rahman';
+    final signature = asMap(_printRoot['signatureBlock']);
+    final signed = '${signature['practitionerName'] ?? ''}'.trim();
+    if (signed.isNotEmpty) return signed;
+    final practitioner = asMap(_printRoot['practitioner']);
+    final name = [
+      '${practitioner['title'] ?? ''}'.trim(),
+      '${practitioner['fullName'] ?? ''}'.trim(),
+    ].where((part) => part.isNotEmpty).join(' ');
+    if (name.isNotEmpty) return name;
+    return _data.session.user?.displayName ?? '';
+  }
+
+  String get _doctorLine {
+    if (!_data.isLive) return 'Dr. Farhana Rahman · MBBS · Reg. A-00000';
+    final practitioner = asMap(_printRoot['practitioner']);
+    final specialty = '${practitioner['specialty'] ?? ''}'.trim();
+    final registration =
+        '${asMap(_printRoot['signatureBlock'])['registrationNumber'] ?? practitioner['registrationNumber'] ?? ''}'
+            .trim();
+    return [
+      if (_doctorName.isNotEmpty) _doctorName,
+      if (specialty.isNotEmpty) specialty,
+      if (registration.isNotEmpty) 'Reg. $registration',
+    ].join(' · ');
+  }
+
+  String? get _advice {
+    if (!_data.isLive) return _demoAdvice;
+    final advice =
+        '${asMap(_printRoot['prescription'])['advice'] ?? ''}'.trim();
+    return advice.isEmpty ? null : advice;
+  }
+
+  String get _rxNumber =>
+      (_prescriptionNumber == null || _prescriptionNumber!.isEmpty)
+          ? 'RX-000453'
+          : _prescriptionNumber!;
+
+  DateTime get _date {
+    final signedAt = DateTime.tryParse(
+      '${asMap(_printRoot['prescription'])['signedAt'] ?? ''}',
+    );
+    return signedAt ?? DateTime.now();
+  }
+
+  String get _patientName =>
+      widget.patient?.name ?? 'Mohammad Abdul Karim Chowdhury Rahman';
+
+  String get _patientDetail {
+    final patient = widget.patient;
+    if (patient == null) return '46 years · Male · P-000128';
+    return [
+      if (patient.ageLabel.isNotEmpty) patient.ageLabel,
+      if (patient.sex.isNotEmpty) patient.sex,
+      if (patient.patientNumber.isNotEmpty) patient.patientNumber,
+    ].join(' · ');
+  }
+
+  Future<void> _fetchPrintData() async {
+    if (!_data.isLive ||
+        _prescriptionId == null ||
+        _prescriptionId!.isEmpty ||
+        _fetchingPrintData ||
+        _printData != null) {
+      return;
+    }
+    _fetchingPrintData = true;
+    try {
+      final data = await _data.repositories.prescriptionPrintData(
+        _prescriptionId!,
+      );
+      if (mounted) setState(() => _printData = data);
+    } catch (_) {
+      // Preview and share fall back to the signed preview models;
+      // a later Share/Copy tap retries the fetch once more.
+    } finally {
+      _fetchingPrintData = false;
+    }
+  }
+
+  /// Share/Copy text: live print-data when available, otherwise
+  /// the preview models (demo data, or signed items offline).
+  Future<String> _shareText() async {
+    final bangla = Get.locale?.languageCode == 'bn';
+    if (_data.isLive && _printData == null) await _fetchPrintData();
+    final fromServer = _printData == null
+        ? null
+        : prescriptionShareTextFromPrintData(_printData!, bangla: bangla);
+    return fromServer ??
+        prescriptionShareTextFromItems(
+          clinicName: _clinicName,
+          doctorName: _doctorName,
+          prescriptionNumber: _rxNumber,
+          patientName: _patientName,
+          patientDetail: _patientDetail,
+          items: _items,
+          advice: _advice,
+          date: _date,
+          bangla: bangla,
+        );
+  }
 
   Future<void> _signLive() async {
     if (widget.encounterId == null) {
@@ -1306,6 +1440,7 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
           '${signed['prescriptionNumber'] ?? created['prescriptionNumber'] ?? ''}';
       await _data.drafts.clear('prescription');
       if (mounted) setState(() => _signed = true);
+      await _fetchPrintData();
       showClinicSnack(
         'Prescription ${_prescriptionNumber!.isEmpty ? '' : '$_prescriptionNumber '}signed.',
       );
@@ -1313,23 +1448,6 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
       showClinicSnack(e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _printData() async {
-    if (!_data.isLive || _prescriptionId == null) {
-      showClinicSnack('Print uses the signed prescription data.');
-      return;
-    }
-    try {
-      final data = await _data.repositories.prescriptionPrintData(
-        _prescriptionId!,
-      );
-      showClinicSnack(
-        'Print data ready: ${data['prescriptionNumber'] ?? _prescriptionNumber ?? ''}',
-      );
-    } on ApiException catch (e) {
-      showClinicSnack(e.message);
     }
   }
 
@@ -1378,7 +1496,6 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     return ClinicPage(
       title: 'prescription_builder'.tr,
       subtitle: widget.patient == null
@@ -1518,6 +1635,11 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
           signed: _signed,
           patient: widget.patient,
           prescriptionNumber: _prescriptionNumber,
+          clinicName: _clinicName,
+          doctorName: _doctorName,
+          doctorLine: _doctorLine,
+          advice: _advice,
+          date: _date,
         ),
         const SizedBox(height: Space.lg),
         if (!_signed)
@@ -1530,46 +1652,20 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
                     if (_data.isLive) {
                       _signLive();
                     } else {
-                      setState(() => _signed = true);
+                      setState(() {
+                        _signed = true;
+                        _prescriptionNumber = 'RX-000453';
+                      });
                       showClinicSnack('Prescription RX-000453 signed (demo).');
                     }
                   },
           )
-        else if (largeText) ...[
-          OutlinedButton.icon(
-            onPressed: _printData,
-            icon: const Icon(Icons.print_rounded),
-            label: Text('print'.tr),
-          ),
-          const SizedBox(height: Space.md),
-          OutlinedButton.icon(
-            onPressed: () => showClinicSnack(
-              'Use Print to share the signed prescription PDF from print data.',
-            ),
-            icon: const Icon(Icons.share_rounded),
-            label: Text('share'.tr),
-          ),
-        ] else
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _printData,
-                  icon: const Icon(Icons.print_rounded),
-                  label: Text('print'.tr),
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => showClinicSnack(
-                    'Use Print to share the signed prescription PDF from print data.',
-                  ),
-                  icon: const Icon(Icons.share_rounded),
-                  label: Text('share'.tr),
-                ),
-              ),
-            ],
+        else
+          // The prescription preview is the one owner of Rx
+          // sharing: a text summary via Share, Copy as fallback.
+          ShareCopyButtons(
+            subject: '${'prescription'.tr} $_rxNumber',
+            textProvider: _shareText,
           ),
       ],
     );
@@ -1810,12 +1906,22 @@ class _PrescriptionPreview extends StatelessWidget {
     required this.signed,
     this.patient,
     this.prescriptionNumber,
+    required this.clinicName,
+    required this.doctorName,
+    required this.doctorLine,
+    this.advice,
+    required this.date,
   });
 
   final List<MedicationItem> items;
   final bool signed;
   final Patient? patient;
   final String? prescriptionNumber;
+  final String clinicName;
+  final String doctorName;
+  final String doctorLine;
+  final String? advice;
+  final DateTime date;
 
   @override
   Widget build(BuildContext context) {
@@ -1848,29 +1954,30 @@ class _PrescriptionPreview extends StatelessWidget {
                 children: [
                   const BrandMark(size: 44),
                   const SizedBox(width: Space.md),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Demo Care Clinic',
+                          clinicName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 16,
                             color: Colors.white,
                           ),
                         ),
-                        Text(
-                          'Dr. Farhana Rahman · MBBS · Reg. A-00000',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Color(0xFFC7E8DF),
-                            fontSize: 12,
+                        if (doctorLine.isNotEmpty)
+                          Text(
+                            doctorLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFFC7E8DF),
+                              fontSize: 12,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -1984,15 +2091,17 @@ class _PrescriptionPreview extends StatelessWidget {
                               ],
                             ),
                           ),
-                      const Divider(),
-                      const SizedBox(height: Space.md),
-                      const Text(
-                        'Advice: Review in 14 days with fasting glucose report.',
-                        style: TextStyle(
-                          color: ClinicColors.slate,
-                          height: 1.4,
+                      if ((advice ?? '').isNotEmpty) ...[
+                        const Divider(),
+                        const SizedBox(height: Space.md),
+                        Text(
+                          'Advice: $advice',
+                          style: const TextStyle(
+                            color: ClinicColors.slate,
+                            height: 1.4,
+                          ),
                         ),
-                      ),
+                      ],
                       const SizedBox(height: Space.xl),
                       Align(
                         alignment: Alignment.centerRight,
@@ -2046,7 +2155,7 @@ class _PrescriptionPreview extends StatelessWidget {
                             const SizedBox(height: 6),
                             Text(
                               signed
-                                  ? 'Dr. Farhana Rahman'
+                                  ? (doctorName.isEmpty ? 'Signed' : doctorName)
                                   : 'Signature pending',
                               style: TextStyle(
                                 fontStyle: FontStyle.italic,
@@ -2057,7 +2166,8 @@ class _PrescriptionPreview extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              'Prescription $number',
+                              'Prescription $number · '
+                              '${shareDateLabel(date)}',
                               style: const TextStyle(
                                 color: ClinicColors.slate,
                                 fontSize: 12,

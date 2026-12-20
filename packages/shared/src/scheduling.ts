@@ -51,6 +51,19 @@ export const REASON_CATEGORIES = [
   "other",
 ] as const;
 
+/** Reminder offsets in minutes before start (max 5, up to 30 days).
+ *  An empty array means no reminders; omitted means the default. */
+export const reminderOffsetsMinutesSchema = z
+  .array(
+    z
+      .number()
+      .int()
+      .min(0)
+      .max(60 * 24 * 30),
+  )
+  .max(5)
+  .optional();
+
 export const appointmentCreateSchema = z
   .object({
     patientId: uuid,
@@ -73,16 +86,7 @@ export const appointmentCreateSchema = z
     availabilityOverride: z.boolean().default(false),
     capacityOverride: z.boolean().default(false),
     /** Reminder offsets in minutes before start. Defaults 24h + 2h. */
-    reminderOffsetsMinutes: z
-      .array(
-        z
-          .number()
-          .int()
-          .min(0)
-          .max(60 * 24 * 30),
-      )
-      .max(5)
-      .optional(),
+    reminderOffsetsMinutes: reminderOffsetsMinutesSchema,
     /** Retry-safe creation key (also accepted as Idempotency-Key header). */
     idempotencyKey: z.string().trim().min(8).max(128).optional(),
   })
@@ -149,21 +153,18 @@ export const appointmentRescheduleSchema = z
     reason: optionalText(240),
     availabilityOverride: z.boolean().default(false),
     capacityOverride: z.boolean().default(false),
-    reminderOffsetsMinutes: z
-      .array(
-        z
-          .number()
-          .int()
-          .min(0)
-          .max(60 * 24 * 30),
-      )
-      .max(5)
-      .optional(),
+    reminderOffsetsMinutes: reminderOffsetsMinutesSchema,
   })
   .refine((v) => Date.parse(v.endsAt) > Date.parse(v.startsAt), {
     message: "endsAt must be after startsAt",
   });
 export type AppointmentRescheduleInput = z.infer<typeof appointmentRescheduleSchema>;
+
+export const appointmentConfirmSchema = z.object({
+  /** Reminder offsets scheduled on confirm. Defaults 24h + 2h. */
+  reminderOffsetsMinutes: reminderOffsetsMinutesSchema,
+});
+export type AppointmentConfirmInput = z.infer<typeof appointmentConfirmSchema>;
 
 export const appointmentCancelSchema = z.object({
   reason: optionalText(240),

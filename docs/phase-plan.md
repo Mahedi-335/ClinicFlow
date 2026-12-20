@@ -212,7 +212,7 @@ ClinicFlow/
 ### Phase 10 — Hardening, backup, pilot release (12)
 
 - [x] Security headers, rate limiting, secret management review
-- [ ] Dependency and vulnerability scanning (scan script + outdated checks done; npm audit endpoint blocked on this machine, must run in CI/registry-access machine before pilot)
+- [x] Dependency and vulnerability scanning (scan script + npm/flutter outdated done; the 1 high severity from Mahedi's PC audit was zod 3.25.76, GHSA-mrhx-c7xc-m3w5, fixed by zod ^4.6.6 in @clinicflow/shared, lockfile 4.6.7, full check green; npm audit endpoint is still blocked on this machine so Mahedi/CI should re-run `npm audit` to confirm zero — see docs/security-review.md)
 - [ ] Penetration-test fixes for critical findings (self-review done with fixes in docs/security-review.md; external pentest still required before real patient data)
 - [x] Encrypted database backup schedule
 - [x] Point-in-time recovery configuration where supported
@@ -244,13 +244,27 @@ magic-byte validation, cross-tenant/permission regression suite,
 encrypted backup/restore + document-backup scripts, recorded local
 restore drill, performance check vs PRD targets (login Argon2-bound
 under concurrency, documented), pilot demo seed, notification
-worker, deployment runbook + rollback plan. Plan: 127/138.
+worker, deployment runbook + rollback plan.
 
-Open items, honestly: external penetration test; npm audit run
-(blocked on this machine); Firebase push; real email/SMS providers;
-Docker Compose integration run on a Docker machine; generated
-mobile API client; one-command local startup verification; full
-PRD/database/UI specs in repo docs; naming/timezone/currency/locale
-defaults; real-phone end-to-end test; and Mahedi's dev-to-main
+Useful-updates rounds after Phase 10 (20 Dec 2026, local, awaiting
+Mahedi's phone judgement; these deepen already-checked Phase 8/9
+items, they do not add checklist items): simple-and-clean UI
+redesign; patient profile timeline; reports screen; practitioners,
+staff and departments/rooms management screens; explore/demo mode;
+prescription/receipt share/copy; in-app notifications centre;
+appointment reminder offsets + patient notification preferences;
+and the zod high-severity dependency fix above. Plan: 128/138
+(128 checked, 10 open).
+
+Open items, honestly: external penetration test; `npm audit`
+re-run on Mahedi's PC/CI to confirm zero after the zod fix (audit
+endpoint blocked on this machine); Firebase push; real email/SMS
+providers; Docker Compose integration run on a Docker machine;
+generated mobile API client (OpenAPI contract is exported to
+docs/openapi.json, mobile client is still hand-written);
+one-command local startup verification (needs a Docker machine);
+full PRD/database/UI specs in repo docs; naming/timezone/currency/
+locale defaults recorded in docs (code defaults exist: Asia/Dhaka,
+BDT, en, BD); real-phone end-to-end test; and Mahedi's dev-to-main
 merge approval after that phone test. `main` stays untouched
 until he says merge.

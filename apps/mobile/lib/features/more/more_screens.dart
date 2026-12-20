@@ -7,6 +7,7 @@ import '../../core/repositories/api_repositories.dart'
     show AppNotification, dateTimeLabel;
 import '../../core/repositories/repositories.dart' show DemoClinicData;
 import '../../core/session/clinic_data.dart';
+import '../../core/session/reminder_settings.dart';
 import '../../core/widgets/widgets.dart';
 import '../appointments/appointments_screen.dart';
 import '../auth/auth_screens.dart' show exitDemoApp, signOutApp;
@@ -15,9 +16,14 @@ import '../consultation/doctor_workspace.dart';
 import '../diagnostics/diagnostics_screen.dart';
 import '../queue/queue_screen.dart';
 import '../shell/shell_controller.dart';
+import 'departments_rooms_screen.dart';
+import 'practitioners_screen.dart';
 import 'reports_screen.dart';
+import 'staff_screen.dart';
 
+export 'departments_rooms_screen.dart';
 export 'reports_screen.dart';
+export 'staff_screen.dart';
 
 typedef _MoreItem = ({
   IconData icon,
@@ -58,7 +64,7 @@ class MoreScreen extends StatelessWidget {
         (
           icon: Icons.medication_rounded,
           title: 'prescription_builder'.tr,
-          subtitle: 'Preview, sign, print/share',
+          subtitle: 'Preview, sign, share',
           accent: ClinicColors.violet,
           soft: ClinicColors.violetSoft,
           onTap: () => Get.to<void>(() => const PrescriptionBuilderScreen()),
@@ -92,24 +98,47 @@ class MoreScreen extends StatelessWidget {
           soft: ClinicColors.amberSoft,
           onTap: () => Get.to<void>(() => const ReportsScreen()),
         ),
-      if (role.canStaff)
+      // Staff management lives here only (one thing, one place).
+      // Live: organization-wide users.manage, mirroring the
+      // backend; demo: administrator only.
+      if (shell.isLive
+          ? (shell.session?.user?.hasPermission('users.manage') ?? false)
+          : role.canStaff)
         (
           icon: Icons.groups_rounded,
           title: 'staff_roles'.tr,
-          subtitle: 'Invitations, suspension, access',
+          subtitle: 'staff_sub'.tr,
           accent: ClinicColors.blue,
           soft: ClinicColors.blueSoft,
           onTap: () => Get.to<void>(() => const StaffScreen()),
         ),
-      if (role.canStaff)
+      // Practitioner management lives here only (one thing, one
+      // place). Reads need patients.read; writes inside need
+      // facility.manage, so non-admins see it read-only.
+      if (!shell.isLive ||
+          (shell.session?.user?.roles
+                  .any((r) => r.permissions.contains('patients.read')) ??
+              false))
         (
-          icon: Icons.apartment_rounded,
-          title: 'departments_rooms'.tr,
-          subtitle: 'Facility structure',
+          icon: Icons.medical_services_rounded,
+          title: 'practitioners'.tr,
+          subtitle: 'practitioners_sub'.tr,
           accent: ClinicColors.tealDark,
           soft: ClinicColors.tealSoft,
-          onTap: () => Get.to<void>(() => const DepartmentsRoomsScreen()),
+          onTap: () => Get.to<void>(() => const PractitionersScreen()),
         ),
+      // Departments & rooms live here only (one thing, one place).
+      // Reads need only an active membership, so everyone sees the
+      // structure; writes inside need facility.manage (read-only
+      // note otherwise), mirroring the backend.
+      (
+        icon: Icons.apartment_rounded,
+        title: 'departments_rooms'.tr,
+        subtitle: 'dept_rooms_sub'.tr,
+        accent: ClinicColors.tealDark,
+        soft: ClinicColors.tealSoft,
+        onTap: () => Get.to<void>(() => const DepartmentsRoomsScreen()),
+      ),
     ];
     final account = <_MoreItem>[
       (
@@ -124,8 +153,8 @@ class MoreScreen extends StatelessWidget {
         icon: Icons.settings_rounded,
         title: 'settings'.tr,
         subtitle: shell.isLive
-            ? 'Language, profile, sign out'
-            : 'Language, profile, demo role, exit demo',
+            ? 'Language, reminders, profile, sign out'
+            : 'Language, reminders, profile, demo role, exit demo',
         accent: ClinicColors.slate,
         soft: ClinicColors.surface,
         onTap: () => Get.to<void>(() => const SettingsScreen()),
@@ -474,297 +503,20 @@ class _PushedBilling extends StatelessWidget {
   }
 }
 
-class StaffScreen extends StatelessWidget {
-  const StaffScreen({super.key});
-
-  static const _staff = [
-    ('Dr. Farhana Rahman', 'Doctor · Medicine', 'FR'),
-    ('Arif Hossain', 'Receptionist · Main chamber', 'AH'),
-    ('Sharmin Akter', 'Nurse · Main chamber', 'SA'),
-    ('Rina Das', 'Diagnostic Technician · Lab', 'RD'),
-    ('Imran Sheikh', 'Billing Officer', 'IS'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final data = Get.find<ClinicData>();
-    if (data.isLive) return const _LiveStaffScreen();
-    return ClinicPage(
-      title: 'staff_roles'.tr,
-      subtitle: 'Access is permission-checked on the server',
-      children: [
-        _SummaryStrip(
-          icon: Icons.groups_rounded,
-          value: '${_staff.length}',
-          label: 'team members · all active',
-        ),
-        const SizedBox(height: Space.lg),
-        PremiumCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              for (var i = 0; i < _staff.length; i++) ...[
-                ListTile(
-                  minTileHeight: 70,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: Space.lg,
-                    vertical: Space.xs,
-                  ),
-                  leading: AvatarBadge(initials: _staff[i].$3, size: 48),
-                  title: Text(
-                    _staff[i].$1,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: ClinicColors.ink,
-                    ),
-                  ),
-                  subtitle: Text(
-                    _staff[i].$2,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: StatusChip(
-                    label: 'active'.tr,
-                    icon: Icons.check_circle_rounded,
-                    color: ClinicColors.green,
-                    soft: ClinicColors.greenSoft,
-                  ),
-                ),
-                if (i < _staff.length - 1) const Divider(indent: 78),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: Space.lg),
-        PrimaryButton(
-          label: 'invite_staff'.tr,
-          icon: Icons.person_add_rounded,
-          onPressed: () =>
-              showClinicSnack('Invitations send through the live API.'),
-        ),
-      ],
-    );
-  }
-}
-
-class _SummaryStrip extends StatelessWidget {
-  const _SummaryStrip({
-    required this.icon,
-    required this.value,
-    required this.label,
-  });
-
-  final IconData icon;
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(Space.lg),
-      decoration: BoxDecoration(
-        gradient: heroGradient,
-        borderRadius: BorderRadius.circular(Radii.card),
-        boxShadow: [
-          BoxShadow(
-            color: ClinicColors.navy.withValues(alpha: 0.24),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(Radii.card),
-        child: Stack(
-          children: [
-            const Positioned.fill(child: PulseMotif(opacity: 0.6)),
-            Row(
-              children: [
-                Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.13),
-                    borderRadius: BorderRadius.circular(17),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.22),
-                    ),
-                  ),
-                  child: Icon(icon, color: ClinicColors.mint, size: 26),
-                ),
-                const SizedBox(width: Space.lg),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 32,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.8,
-                    height: 1,
-                  ),
-                ),
-                const SizedBox(width: Space.md),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.86),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class DepartmentsRoomsScreen extends StatelessWidget {
-  const DepartmentsRoomsScreen({super.key});
-
-  static const _departments = [
-    (
-      'Medicine',
-      'Room 3 · Room 4',
-      Icons.medical_services_rounded,
-      ClinicColors.tealDark,
-      ClinicColors.tealSoft,
-    ),
-    (
-      'Paediatrics',
-      'Room 5',
-      Icons.child_care_rounded,
-      ClinicColors.violet,
-      ClinicColors.violetSoft,
-    ),
-    (
-      'Diagnostics',
-      'Lab 1 · Sample collection',
-      Icons.biotech_rounded,
-      ClinicColors.blue,
-      ClinicColors.blueSoft,
-    ),
-    (
-      'Reception',
-      'Front desk · Waiting area',
-      Icons.support_agent_rounded,
-      ClinicColors.amber,
-      ClinicColors.amberSoft,
-    ),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final data = Get.find<ClinicData>();
-    if (data.isLive) return const _LiveDepartmentsScreen();
-    return ClinicPage(
-      title: 'departments_rooms'.tr,
-      subtitle: 'Main chamber structure',
-      children: [
-        _SummaryStrip(
-          icon: Icons.apartment_rounded,
-          value: '${_departments.length}',
-          label: 'departments · main chamber',
-        ),
-        const SizedBox(height: Space.lg),
-        for (var i = 0; i < _departments.length; i++) ...[
-          AnimatedEntrance(
-            delay: Duration(milliseconds: 50 * i),
-            child: PremiumCard(
-              padding: const EdgeInsets.all(Space.lg),
-              child: Row(
-                children: [
-                  Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          _departments[i].$5,
-                          _departments[i].$5.withValues(alpha: 0.55),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(17),
-                      border: Border.all(
-                        color: _departments[i].$4.withValues(alpha: 0.22),
-                      ),
-                    ),
-                    child: Icon(
-                      _departments[i].$3,
-                      color: _departments[i].$4,
-                      size: 26,
-                    ),
-                  ),
-                  const SizedBox(width: Space.lg),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _departments[i].$1,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                            color: ClinicColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: Space.xs,
-                          runSpacing: Space.xs,
-                          children: [
-                            for (final room in _departments[i].$2.split(' · '))
-                              StatusChip(
-                                label: room,
-                                icon: Icons.meeting_room_rounded,
-                                color: _departments[i].$4,
-                                soft: _departments[i].$5,
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: ClinicColors.slate,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: Space.md),
-        ],
-        OutlinedButton.icon(
-          onPressed: () =>
-              showClinicSnack('Add departments from facility setup.'),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text(
-            'Add department or room',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Live: show the preset stored on this device. Demo: in-memory.
+    Get.find<ClinicData>().ensureReminderPresetLoaded();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -809,6 +561,17 @@ class SettingsScreen extends StatelessWidget {
             },
           ),
         ),
+        const SizedBox(height: Space.xl),
+        // Reminder timing lives here only (one thing, one place);
+        // booking/confirm/reschedule read it, never re-ask.
+        SectionHeader(
+          title: 'reminder_timing'.tr,
+          subtitle: shell.isLive
+              ? 'reminder_timing_sub'.tr
+              : 'demo_reminder_timing_sub'.tr,
+        ),
+        const SizedBox(height: Space.md),
+        const _ReminderPresetPicker(),
         if (!shell.isLive) ...[
           const SizedBox(height: Space.xl),
           SectionHeader(
@@ -909,6 +672,123 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// One clean list of reminder presets; the selected row is checked.
+/// Live choices persist on this device, demo choices stay in memory.
+class _ReminderPresetPicker extends StatelessWidget {
+  const _ReminderPresetPicker();
+
+  @override
+  Widget build(BuildContext context) {
+    final data = Get.find<ClinicData>();
+    return Obx(
+      () => PremiumCard(
+        padding: const EdgeInsets.symmetric(vertical: Space.sm),
+        child: Column(
+          children: [
+            for (var i = 0; i < ReminderPreset.values.length; i++) ...[
+              if (i > 0) const Divider(height: 1, indent: 52),
+              _ReminderPresetRow(
+                preset: ReminderPreset.values[i],
+                selected: data.reminderPreset.value == ReminderPreset.values[i],
+                onTap: () async {
+                  await data.selectReminderPreset(ReminderPreset.values[i]);
+                  showClinicSnack(
+                    data.isLive
+                        ? 'reminder_saved'.tr
+                        : 'demo_reminder_saved'.tr,
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReminderPresetRow extends StatelessWidget {
+  const _ReminderPresetRow({
+    required this.preset,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ReminderPreset preset;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: preset.labelKey.tr,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Space.lg,
+                vertical: Space.sm,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.circle_outlined,
+                    size: 22,
+                    color:
+                        selected ? ClinicColors.tealDark : ClinicColors.slate,
+                  ),
+                  const SizedBox(width: Space.md),
+                  Expanded(
+                    child: Text(
+                      preset.labelKey.tr,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w600,
+                        color: ClinicColors.ink,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                  if (preset == ReminderPreset.dayAndTwoHours) ...[
+                    const SizedBox(width: Space.sm),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Space.sm,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ClinicColors.tealSoft,
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                      ),
+                      child: Text(
+                        'reminder_default'.tr,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: ClinicColors.tealDark,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1424,407 +1304,6 @@ class _NotificationRow extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _LiveStaffScreen extends StatefulWidget {
-  const _LiveStaffScreen();
-  @override
-  State<_LiveStaffScreen> createState() => _LiveStaffScreenState();
-}
-
-class _LiveStaffScreenState extends State<_LiveStaffScreen> {
-  List<Map<String, dynamic>> _staff = const [];
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final staff = await Get.find<ClinicData>().repositories.staff();
-      if (mounted) {
-        setState(() {
-          _staff = staff;
-          _loading = false;
-        });
-      }
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _loading = false);
-      showClinicSnack(e.message);
-    }
-  }
-
-  Future<void> _invite() async {
-    final email = TextEditingController();
-    final name = TextEditingController();
-    var role = 'receptionist';
-    // Null = organization-wide (all facilities), the safe default
-    // only when the admin does not pick a single branch.
-    String? facilityId;
-    final facilities = Get.find<ClinicData>().session.facilities;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Invite staff member'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Full name'),
-            ),
-            TextField(
-              controller: email,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email'),
-            ),
-            DropdownButtonFormField<String>(
-              initialValue: role,
-              decoration: const InputDecoration(labelText: 'Role'),
-              items: const [
-                DropdownMenuItem(value: 'doctor', child: Text('Doctor')),
-                DropdownMenuItem(
-                  value: 'receptionist',
-                  child: Text('Receptionist'),
-                ),
-                DropdownMenuItem(value: 'nurse', child: Text('Nurse')),
-                DropdownMenuItem(
-                  value: 'billing_officer',
-                  child: Text('Billing'),
-                ),
-                DropdownMenuItem(
-                  value: 'diagnostic_technician',
-                  child: Text('Diagnostic technician'),
-                ),
-                DropdownMenuItem(
-                  value: 'clinic_administrator',
-                  child: Text('Administrator'),
-                ),
-              ],
-              onChanged: (value) => role = value ?? role,
-            ),
-            if (facilities.isNotEmpty) ...[
-              DropdownButtonFormField<String?>(
-                initialValue: facilityId,
-                decoration: InputDecoration(labelText: 'invite_facility'.tr),
-                items: [
-                  DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('invite_all_facilities'.tr),
-                  ),
-                  for (final facility in facilities)
-                    DropdownMenuItem<String?>(
-                      value: facility.id,
-                      child: Text(facility.name),
-                    ),
-                ],
-                onChanged: (value) => facilityId = value,
-              ),
-              const SizedBox(height: Space.sm),
-              Text(
-                'invite_facility_hint'.tr,
-                style: const TextStyle(
-                  color: ClinicColors.slate,
-                  fontSize: 12.5,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Send invitation'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    try {
-      await Get.find<ClinicData>().repositories.inviteStaff(
-            email: email.text.trim(),
-            displayName: name.text.trim(),
-            role: role,
-            facilityId: facilityId,
-          );
-      showClinicSnack('Invitation sent to ${email.text.trim()}.');
-      await _load();
-    } on ApiException catch (e) {
-      showClinicSnack(e.message);
-    }
-  }
-
-  String _initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+'))
-      ..removeWhere((e) => e.isEmpty);
-    if (parts.isEmpty) return 'S';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ClinicPage(
-      title: 'staff_roles'.tr,
-      subtitle: 'Access is permission-checked on the server',
-      children: [
-        if (_loading)
-          const PremiumCard(
-            padding: EdgeInsets.all(Space.xxl),
-            child: Column(
-              children: [
-                CircularProgressIndicator(color: ClinicColors.teal),
-                SizedBox(height: Space.lg),
-                Text(
-                  'Loading team…',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: ClinicColors.slate,
-                  ),
-                ),
-              ],
-            ),
-          )
-        else if (_staff.isEmpty)
-          StateView.empty(title: 'No staff yet')
-        else ...[
-          _SummaryStrip(
-            icon: Icons.groups_rounded,
-            value: '${_staff.length}',
-            label: 'team members',
-          ),
-          const SizedBox(height: Space.lg),
-          PremiumCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (var i = 0; i < _staff.length; i++) ...[
-                  ListTile(
-                    minTileHeight: 70,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: Space.lg,
-                      vertical: Space.xs,
-                    ),
-                    leading: AvatarBadge(
-                      initials: _initials(
-                        '${_staff[i]['displayName'] ?? 'Staff'}',
-                      ),
-                      size: 48,
-                    ),
-                    title: Text(
-                      '${_staff[i]['displayName'] ?? 'Staff'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: ClinicColors.ink,
-                      ),
-                    ),
-                    subtitle: Text(
-                      '${_staff[i]['email'] ?? ''} · ${(_staff[i]['roles'] as List?)?.map((r) => (r as Map)['role']).join(', ') ?? ''}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: StatusChip(
-                      label: '${_staff[i]['status'] ?? 'active'}',
-                      icon: Icons.check_circle_rounded,
-                      color: ClinicColors.green,
-                      soft: ClinicColors.greenSoft,
-                    ),
-                  ),
-                  if (i < _staff.length - 1) const Divider(indent: 78),
-                ],
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: Space.lg),
-        PrimaryButton(
-          label: 'invite_staff'.tr,
-          icon: Icons.person_add_rounded,
-          onPressed: _invite,
-        ),
-      ],
-    );
-  }
-}
-
-class _LiveDepartmentsScreen extends StatefulWidget {
-  const _LiveDepartmentsScreen();
-  @override
-  State<_LiveDepartmentsScreen> createState() => _LiveDepartmentsScreenState();
-}
-
-class _LiveDepartmentsScreenState extends State<_LiveDepartmentsScreen> {
-  List<Map<String, dynamic>> _departments = const [];
-  List<Map<String, dynamic>> _rooms = const [];
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final repositories = Get.find<ClinicData>().repositories;
-    try {
-      final departments = await repositories.departments();
-      final rooms = await repositories.rooms();
-      if (mounted) {
-        setState(() {
-          _departments = departments;
-          _rooms = rooms;
-          _loading = false;
-        });
-      }
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _loading = false);
-      showClinicSnack(e.message);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ClinicPage(
-      title: 'departments_rooms'.tr,
-      subtitle: 'Live facility structure',
-      children: [
-        if (_loading)
-          const PremiumCard(
-            padding: EdgeInsets.all(Space.xxl),
-            child: Column(
-              children: [
-                CircularProgressIndicator(color: ClinicColors.teal),
-                SizedBox(height: Space.lg),
-                Text(
-                  'Loading facility…',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: ClinicColors.slate,
-                  ),
-                ),
-              ],
-            ),
-          )
-        else ...[
-          _SummaryStrip(
-            icon: Icons.apartment_rounded,
-            value: '${_departments.length}',
-            label: 'departments · ${_rooms.length} rooms',
-          ),
-          const SizedBox(height: Space.xl),
-          const SectionHeader(title: 'Departments'),
-          const SizedBox(height: Space.md),
-          if (_departments.isEmpty)
-            StateView.empty(title: 'No departments yet')
-          else
-            for (final department in _departments) ...[
-              _FacilityCard(
-                icon: Icons.apartment_rounded,
-                accent: ClinicColors.tealDark,
-                soft: ClinicColors.tealSoft,
-                name: '${department['name'] ?? 'Department'}',
-                code: '${department['code'] ?? ''}',
-              ),
-              const SizedBox(height: Space.md),
-            ],
-          const SizedBox(height: Space.sm),
-          const SectionHeader(title: 'Rooms'),
-          const SizedBox(height: Space.md),
-          if (_rooms.isEmpty)
-            StateView.empty(title: 'No rooms yet')
-          else
-            for (final room in _rooms) ...[
-              _FacilityCard(
-                icon: Icons.meeting_room_rounded,
-                accent: ClinicColors.blue,
-                soft: ClinicColors.blueSoft,
-                name: '${room['name'] ?? 'Room'}',
-                code: '${room['code'] ?? ''}',
-              ),
-              const SizedBox(height: Space.md),
-            ],
-        ],
-      ],
-    );
-  }
-}
-
-class _FacilityCard extends StatelessWidget {
-  const _FacilityCard({
-    required this.icon,
-    required this.accent,
-    required this.soft,
-    required this.name,
-    required this.code,
-  });
-
-  final IconData icon;
-  final Color accent;
-  final Color soft;
-  final String name;
-  final String code;
-
-  @override
-  Widget build(BuildContext context) {
-    return PremiumCard(
-      padding: const EdgeInsets.all(Space.lg),
-      child: Row(
-        children: [
-          Container(
-            width: 50,
-            height: 50,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [soft, soft.withValues(alpha: 0.55)],
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: accent.withValues(alpha: 0.22)),
-            ),
-            child: Icon(icon, color: accent, size: 25),
-          ),
-          const SizedBox(width: Space.lg),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15.5,
-                    color: ClinicColors.ink,
-                  ),
-                ),
-                if (code.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  StatusChip(
-                    label: code,
-                    icon: Icons.badge_rounded,
-                    color: accent,
-                    soft: soft,
-                  ),
-                ],
-              ],
-            ),
-          ),
         ],
       ),
     );

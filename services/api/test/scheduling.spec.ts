@@ -234,6 +234,36 @@ describe("lifecycle, reschedule, cancel, reminders", () => {
     expect(reminders.every((r) => r.status === "scheduled" && r.channel === "sms")).toBe(true);
   });
 
+  it("confirm honours caller reminder offsets, including none", async () => {
+    const s = await setup();
+    const receptionist = principal("receptionist");
+    const oneReminder = await s.scheduling.createAppointment(
+      receptionist,
+      bookInput(s, 0, "09:00", { status: "requested" }),
+    );
+    const confirmedOne = await s.scheduling.confirmAppointment(
+      receptionist,
+      oneReminder.id as string,
+      {},
+      [2 * 60],
+    );
+    expect(confirmedOne.remindersScheduled).toBe(1);
+
+    const noReminder = await s.scheduling.createAppointment(
+      receptionist,
+      bookInput(s, 1, "09:30", { status: "requested" }),
+    );
+    const confirmedNone = await s.scheduling.confirmAppointment(
+      receptionist,
+      noReminder.id as string,
+      {},
+      [],
+    );
+    expect(confirmedNone.remindersScheduled).toBe(0);
+    const view = await s.scheduling.getAppointment(receptionist, noReminder.id as string);
+    expect(view.reminders).toHaveLength(0);
+  });
+
   it("reschedule preserves old time in history and reschedules reminders", async () => {
     const s = await setup();
     const receptionist = principal("receptionist");

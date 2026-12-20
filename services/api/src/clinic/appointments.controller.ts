@@ -15,6 +15,7 @@ import {
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
   appointmentCancelSchema,
+  appointmentConfirmSchema,
   appointmentCreateSchema,
   appointmentListQuerySchema,
   appointmentRescheduleSchema,
@@ -126,10 +127,19 @@ export class AppointmentsController {
   confirm(
     @CurrentPrincipal() principal: Principal,
     @Param("id") id: string,
+    @Body() body: unknown,
     @Ip() ip: string,
     @Headers("user-agent") userAgent?: string,
   ): Promise<unknown> {
-    return run(() => this.scheduling.confirmAppointment(principal, id, meta(ip, userAgent)));
+    const input = parseBody(appointmentConfirmSchema, body ?? {});
+    return run(() =>
+      this.scheduling.confirmAppointment(
+        principal,
+        id,
+        meta(ip, userAgent),
+        input.reminderOffsetsMinutes,
+      ),
+    );
   }
 
   @Post(":id/reschedule")

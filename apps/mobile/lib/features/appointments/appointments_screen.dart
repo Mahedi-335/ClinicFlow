@@ -47,11 +47,20 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
       };
       if (action == null) return;
       try {
-        await data.repositories.appointmentAction(
-          item.id,
-          action,
-          action == 'cancel' ? {'reason': 'Cancelled from app'} : null,
-        );
+        if (action == 'confirm') {
+          // Reminder timing comes from More > Settings (one place).
+          await data.ensureReminderPresetLoaded();
+          await data.repositories.confirmAppointment(
+            item.id,
+            reminderOffsetsMinutes: data.reminderPreset.value.offsetsMinutes,
+          );
+        } else {
+          await data.repositories.appointmentAction(
+            item.id,
+            action,
+            action == 'cancel' ? {'reason': 'Cancelled from app'} : null,
+          );
+        }
         await data.refreshAppointments();
         await data.refreshQueue();
         showClinicSnack(message.replaceAll(' (demo)', ''));
@@ -101,10 +110,12 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
           slots: [for (final slot in slots) (label: slot.label, value: slot)],
         );
         if (picked == null) return;
+        await data.ensureReminderPresetLoaded();
         await data.repositories.reschedule(
           item.id,
           startsAt: picked.startsAt,
           endsAt: picked.endsAt,
+          reminderOffsetsMinutes: data.reminderPreset.value.offsetsMinutes,
         );
         await data.refreshAppointments();
         showClinicSnack('Rescheduled to ${picked.label}. History saved.');
@@ -1113,17 +1124,22 @@ class _BookingScreenState extends State<BookingScreen> {
         );
       } else {
         if (_slotOption == null) return;
+        await data.ensureReminderPresetLoaded();
+        final offsets = data.reminderPreset.value.offsetsMinutes;
         await data.repositories.bookAppointment(
           patientId: _patientId!,
           practitionerId: _practitionerId!,
           facilityId: data.facilityId!,
           startsAt: _slotOption!.startsAt,
           endsAt: _slotOption!.endsAt,
+          reminderOffsetsMinutes: offsets,
         );
         await data.refreshAppointments();
         Get.back<void>();
         showClinicSnack(
-          'Booked for ${_slotOption!.label}. Reminder scheduled.',
+          offsets.isEmpty
+              ? 'Booked for ${_slotOption!.label}. No reminder set.'
+              : 'Booked for ${_slotOption!.label}. Reminder scheduled.',
         );
       }
     } on ApiException catch (e) {
