@@ -11,6 +11,9 @@ import '../patients/patients_screens.dart';
 import '../queue/queue_screen.dart';
 import '../shell/shell_controller.dart';
 
+/// Aurora command centre: one ink-navy hero carries the whole clinic
+/// pulse (today ring, waiting, serving, next token, primary action);
+/// everything below is equal tiles and a queue timeline, never a dump.
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
@@ -68,178 +71,189 @@ class DashboardScreen extends StatelessWidget {
             (entry) => entry.status == QueueStatus.called,
             orElse: () => queue.first,
           );
+    final totalToday =
+        live ? metric(['appointments', 'total'], appointments.length) : 24;
+
+    final quickActions = <Widget>[
+      if (role.canBook)
+        _QuickAction(
+          icon: Icons.person_add_rounded,
+          label: 'register_patient'.tr,
+          caption: 'New patient record',
+          gradient: const [ClinicColors.tealDark, ClinicColors.mint],
+          onTap: () => Get.to<void>(() => const PatientRegistrationScreen()),
+        ),
+      if (role.canBook)
+        _QuickAction(
+          icon: Icons.event_rounded,
+          label: 'book_appointment'.tr,
+          caption: 'Pick a free slot',
+          gradient: const [ClinicColors.blue, ClinicColors.sky],
+          onTap: () => Get.to<void>(() => const BookingScreen()),
+        ),
+      if (role.canQueueManage)
+        _QuickAction(
+          icon: Icons.campaign_rounded,
+          label: 'call_next'.tr,
+          caption: 'Open the live queue',
+          gradient: const [ClinicColors.amber, ClinicColors.gold],
+          onTap: () => shell.goToTab(ShellTab.queue),
+        ),
+      _QuickAction(
+        icon: Icons.tv_rounded,
+        label: 'Waiting display',
+        caption: 'Tokens only, no names',
+        gradient: const [ClinicColors.violet, ClinicColors.blue],
+        onTap: () => Get.to<void>(() => const WaitingDisplayScreen()),
+      ),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(
-          title: 'today'.tr,
+        GreetingRow(
+          greeting: live && shell.session?.user != null
+              ? 'Good evening, ${shell.session!.user!.displayName}'
+              : 'good_evening'.tr,
           subtitle: live
               ? (data.online.value
                   ? 'Live clinic data'
                   : 'Offline — last known data')
-              : 'demo_note'.tr,
+              : 'Dr. Rahman · Demo Care Clinic',
+          initials: live && shell.session?.user != null
+              ? shell.session!.user!.displayName
+                  .trim()
+                  .split(RegExp(r'\s+'))
+                  .take(2)
+                  .map((p) => p.isEmpty ? '' : p[0])
+                  .join()
+                  .toUpperCase()
+              : 'FR',
+          onBell: () => shell.goToTab(ShellTab.more),
         ),
         const SizedBox(height: Space.lg),
         AnimatedEntrance(
-          child: _TodayHero(
+          child: _NowServingCard(
             completed: completedCount,
-            total: live
-                ? metric(['appointments', 'total'], appointments.length)
-                : 24,
+            total: totalToday,
             waiting: live ? waitingCount : 6,
             serving: live ? servingCount : 3,
+            nextToken: next?.token,
+            nextDetail: next == null
+                ? 'Check in a patient to start the queue'
+                : '${next.practitionerName} · ${next.room}',
+            nextStatus: next?.status,
+            primaryLabel: role.canQueueManage
+                ? 'call_next'.tr
+                : role.canBook
+                    ? 'book_appointment'.tr
+                    : null,
+            primaryIcon: role.canQueueManage
+                ? Icons.campaign_rounded
+                : Icons.event_rounded,
+            onPrimary: role.canQueueManage
+                ? () => shell.goToTab(ShellTab.queue)
+                : role.canBook
+                    ? () => Get.to<void>(() => const BookingScreen())
+                    : null,
+            onNextTap: role.canQueueManage
+                ? () => shell.goToTab(ShellTab.queue)
+                : null,
+          ),
+        ),
+        const SizedBox(height: Space.lg),
+        AnimatedEntrance(
+          delay: const Duration(milliseconds: 60),
+          child: EqualMetricRow(
+            left: MetricCard(
+              label: 'appointments'.tr,
+              value: '$totalToday',
+              icon: Icons.calendar_month_rounded,
+              trend: const [0.3, 0.45, 0.4, 0.62, 0.58, 0.8],
+            ),
+            right: MetricCard(
+              label: 'waiting'.tr,
+              value: live ? '$waitingCount' : '6',
+              icon: Icons.hourglass_top_rounded,
+              accent: ClinicColors.blue,
+              soft: ClinicColors.blueSoft,
+              trend: const [0.7, 0.55, 0.62, 0.4, 0.35, 0.28],
+            ),
           ),
         ),
         const SizedBox(height: Space.md),
-        EqualMetricRow(
-          left: MetricCard(
-            label: 'appointments'.tr,
-            value: live
-                ? '${metric(
-                    [
-                      'appointments',
-                      'total',
-                    ],
-                    appointments.length,
-                  )}'
-                : '24',
-            icon: Icons.calendar_month_rounded,
-            trend: const [0.3, 0.45, 0.4, 0.62, 0.58, 0.8],
-          ),
-          right: MetricCard(
-            label: 'waiting'.tr,
-            value: live ? '$waitingCount' : '6',
-            icon: Icons.hourglass_top_rounded,
-            accent: ClinicColors.blue,
-            soft: ClinicColors.blueSoft,
-            trend: const [0.7, 0.55, 0.62, 0.4, 0.35, 0.28],
-          ),
-        ),
-        const SizedBox(height: Space.md),
-        EqualMetricRow(
-          left: MetricCard(
-            label: 'in_consultation'.tr,
-            value: live ? '$servingCount' : '3',
-            icon: Icons.medical_services_rounded,
-            accent: ClinicColors.amber,
-            soft: ClinicColors.amberSoft,
-            trend: const [0.25, 0.4, 0.35, 0.55, 0.5, 0.66],
-          ),
-          right: MetricCard(
-            label: 'completed'.tr,
-            value: '$completedCount',
-            icon: Icons.task_alt_rounded,
-            accent: ClinicColors.green,
-            soft: ClinicColors.greenSoft,
-            trend: const [0.15, 0.3, 0.42, 0.55, 0.72, 0.9],
+        AnimatedEntrance(
+          delay: const Duration(milliseconds: 110),
+          child: EqualMetricRow(
+            left: MetricCard(
+              label: 'in_consultation'.tr,
+              value: live ? '$servingCount' : '3',
+              icon: Icons.medical_services_rounded,
+              accent: ClinicColors.amber,
+              soft: ClinicColors.amberSoft,
+              trend: const [0.25, 0.4, 0.35, 0.55, 0.5, 0.66],
+            ),
+            right: MetricCard(
+              label: 'completed'.tr,
+              value: '$completedCount',
+              icon: Icons.task_alt_rounded,
+              accent: ClinicColors.green,
+              soft: ClinicColors.greenSoft,
+              trend: const [0.15, 0.3, 0.42, 0.55, 0.72, 0.9],
+            ),
           ),
         ),
         if (role.canBilling) ...[
           const SizedBox(height: Space.md),
-          EqualMetricRow(
-            left: MetricCard(
-              label: 'revenue_today'.tr,
-              value: formatMoney(
-                live
-                    ? metric(
-                        ['revenue', 'netMinor'],
-                        metric(['revenueMinor'], 0),
-                      )
-                    : 1845000,
+          AnimatedEntrance(
+            delay: const Duration(milliseconds: 160),
+            child: EqualMetricRow(
+              left: MetricCard(
+                label: 'revenue_today'.tr,
+                value: formatMoney(
+                  live
+                      ? metric(
+                          [
+                            'revenue',
+                            'netMinor',
+                          ],
+                          metric(['revenueMinor'], 0),
+                        )
+                      : 1845000,
+                ),
+                icon: Icons.payments_rounded,
+                accent: ClinicColors.violet,
+                soft: ClinicColors.violetSoft,
+                trend: const [0.2, 0.35, 0.3, 0.52, 0.68, 0.85],
               ),
-              icon: Icons.payments_rounded,
-              accent: ClinicColors.violet,
-              soft: ClinicColors.violetSoft,
-              trend: const [0.2, 0.35, 0.3, 0.52, 0.68, 0.85],
-            ),
-            right: MetricCard(
-              label: 'outstanding'.tr,
-              value: formatMoney(
-                live
-                    ? metric(
-                        ['outstandingMinor'],
-                        data.invoices.fold<int>(
-                          0,
-                          (sum, i) =>
-                              sum + (i.balanceMinor > 0 ? i.balanceMinor : 0),
-                        ),
-                      )
-                    : 326000,
+              right: MetricCard(
+                label: 'outstanding'.tr,
+                value: formatMoney(
+                  live
+                      ? metric(
+                          ['outstandingMinor'],
+                          data.invoices.fold<int>(
+                            0,
+                            (sum, i) =>
+                                sum + (i.balanceMinor > 0 ? i.balanceMinor : 0),
+                          ),
+                        )
+                      : 326000,
+                ),
+                icon: Icons.account_balance_wallet_rounded,
+                accent: ClinicColors.red,
+                soft: ClinicColors.redSoft,
+                trend: const [0.8, 0.72, 0.66, 0.5, 0.42, 0.3],
               ),
-              icon: Icons.account_balance_wallet_rounded,
-              accent: ClinicColors.red,
-              soft: ClinicColors.redSoft,
-              trend: const [0.8, 0.72, 0.66, 0.5, 0.42, 0.3],
             ),
           ),
         ],
         const SizedBox(height: Space.xl),
-        _NextTokenHero(
-          token: next?.token,
-          detail: next == null
-              ? 'Check in a patient to start the queue'
-              : '${next.practitionerName} · ${next.room}',
-          status: next?.status,
-          onTap:
-              role.canQueueManage ? () => shell.goToTab(ShellTab.queue) : null,
-        ),
-        const SizedBox(height: Space.xl),
         SectionHeader(title: 'quick_actions'.tr),
         const SizedBox(height: Space.md),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final tileWidth = (constraints.maxWidth - Space.md) / 2;
-            Widget tile(Widget child) =>
-                SizedBox(width: tileWidth, child: child);
-            return Wrap(
-              spacing: Space.md,
-              runSpacing: Space.md,
-              children: [
-                if (role.canBook)
-                  tile(
-                    _QuickAction(
-                      icon: Icons.person_add_rounded,
-                      label: 'register_patient'.tr,
-                      accent: ClinicColors.tealDark,
-                      soft: ClinicColors.tealSoft,
-                      onTap: () =>
-                          Get.to<void>(() => const PatientRegistrationScreen()),
-                    ),
-                  ),
-                if (role.canBook)
-                  tile(
-                    _QuickAction(
-                      icon: Icons.event_rounded,
-                      label: 'book_appointment'.tr,
-                      accent: ClinicColors.blue,
-                      soft: ClinicColors.blueSoft,
-                      onTap: () => Get.to<void>(() => const BookingScreen()),
-                    ),
-                  ),
-                if (role.canQueueManage)
-                  tile(
-                    _QuickAction(
-                      icon: Icons.campaign_rounded,
-                      label: 'call_next'.tr,
-                      accent: ClinicColors.amber,
-                      soft: ClinicColors.amberSoft,
-                      onTap: () => shell.goToTab(ShellTab.queue),
-                    ),
-                  ),
-                tile(
-                  _QuickAction(
-                    icon: Icons.tv_rounded,
-                    label: 'Waiting display',
-                    accent: ClinicColors.violet,
-                    soft: ClinicColors.violetSoft,
-                    onTap: () =>
-                        Get.to<void>(() => const WaitingDisplayScreen()),
-                  ),
-                ),
-              ],
-            );
-          },
+        AnimatedEntrance(
+          delay: const Duration(milliseconds: 200),
+          child: _EqualTileGrid(tiles: quickActions),
         ),
         const SizedBox(height: Space.xl),
         SectionHeader(
@@ -247,275 +261,269 @@ class DashboardScreen extends StatelessWidget {
           subtitle: live
               ? 'Live WebSocket sync · ${data.queueConnection.value.name}'
               : 'Demo queue snapshot',
+          actionLabel: role.canQueueManage ? 'Open queue' : null,
+          onAction:
+              role.canQueueManage ? () => shell.goToTab(ShellTab.queue) : null,
         ),
         const SizedBox(height: Space.md),
-        PremiumCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              for (var i = 0; i < queue.length; i++) ...[
-                ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: ClinicColors.tealSoft,
-                    child: Text(
-                      queue[i].token.split('-').last,
-                      style: const TextStyle(
-                        color: ClinicColors.tealDark,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                      ),
-                    ),
+        AnimatedEntrance(
+          delay: const Duration(milliseconds: 240),
+          child: queue.isEmpty
+              ? StateView.empty(title: 'No one in queue yet')
+              : PremiumCard(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.lg,
+                    Space.lg,
+                    Space.lg,
+                    Space.sm,
                   ),
-                  title: Text(
-                    role.canClinical || role.canQueueManage
-                        ? queue[i].patientName
-                        : 'Token ${queue[i].token}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < queue.length; i++)
+                        _QueueTimelineRow(
+                          entry: queue[i],
+                          showName: role.canClinical || role.canQueueManage,
+                          isLast: i == queue.length - 1,
+                        ),
+                    ],
                   ),
-                  subtitle: Text(
-                    '${queue[i].practitionerName} · ${queue[i].room}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: StatusChip.queue(queue[i].status),
                 ),
-                if (i < queue.length - 1) const Divider(indent: 72),
-              ],
-            ],
-          ),
         ),
       ],
     );
   }
 }
 
-class _TodayHero extends StatelessWidget {
-  const _TodayHero({
+/// Two-column grid where every tile in a row shares one height.
+class _EqualTileGrid extends StatelessWidget {
+  const _EqualTileGrid({required this.tiles});
+
+  final List<Widget> tiles;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (var i = 0; i < tiles.length; i += 2) ...[
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: tiles[i]),
+                const SizedBox(width: Space.md),
+                Expanded(
+                  child: i + 1 < tiles.length
+                      ? tiles[i + 1]
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+          if (i + 2 < tiles.length) const SizedBox(height: Space.md),
+        ],
+      ],
+    );
+  }
+}
+
+/// Now-serving / next-token card FIRST — the one thing staff need —
+/// clean white card, small teal accent, no aurora hero block.
+class _NowServingCard extends StatelessWidget {
+  const _NowServingCard({
     required this.completed,
     required this.total,
     required this.waiting,
     required this.serving,
+    required this.nextToken,
+    required this.nextDetail,
+    required this.nextStatus,
+    required this.primaryLabel,
+    required this.primaryIcon,
+    required this.onPrimary,
+    required this.onNextTap,
   });
 
   final int completed;
   final int total;
   final int waiting;
   final int serving;
+  final String? nextToken;
+  final String nextDetail;
+  final QueueStatus? nextStatus;
+  final String? primaryLabel;
+  final IconData primaryIcon;
+  final VoidCallback? onPrimary;
+  final VoidCallback? onNextTap;
 
   @override
   Widget build(BuildContext context) {
-    final fraction = total == 0 ? 0.0 : completed / total;
-    return Container(
+    return PremiumCard(
       padding: const EdgeInsets.all(Space.xl),
-      decoration: BoxDecoration(
-        gradient: heroGradient,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: ClinicColors.navy.withValues(alpha: 0.26),
-            blurRadius: 26,
-            offset: const Offset(0, 14),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: Stack(
-          children: [
-            const Positioned.fill(child: PulseMotif(opacity: 0.8)),
-            Row(
-              children: [
-                ProgressRing(
-                  fraction: fraction,
-                  center: '${(fraction * 100).round()}%',
-                  caption: 'done',
-                  size: 96,
-                ),
-                const SizedBox(width: Space.xl),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Clinic flow today',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$completed of $total visits completed',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.82),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: Space.md),
-                      Wrap(
-                        spacing: Space.sm,
-                        runSpacing: Space.sm,
-                        children: [
-                          _HeroStat(
-                            icon: Icons.hourglass_top_rounded,
-                            label: '$waiting waiting',
-                          ),
-                          _HeroStat(
-                            icon: Icons.medical_services_rounded,
-                            label: '$serving serving',
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HeroStat extends StatelessWidget {
-  const _HeroStat({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(Radii.pill),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(icon, size: 15, color: ClinicColors.mint),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NextTokenHero extends StatelessWidget {
-  const _NextTokenHero({
-    required this.token,
-    required this.detail,
-    required this.status,
-    required this.onTap,
-  });
-
-  final String? token;
-  final String detail;
-  final QueueStatus? status;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(26),
-        child: Container(
-          padding: const EdgeInsets.all(Space.xl),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFFFFFBF2), ClinicColors.goldSoft],
-            ),
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(
-              color: ClinicColors.gold.withValues(alpha: 0.35),
-            ),
-            boxShadow: softShadow(0.08),
-          ),
-          child: Row(
+          Row(
             children: [
               Container(
-                width: 64,
-                height: 64,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [ClinicColors.amber, ClinicColors.gold],
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ClinicColors.amber.withValues(alpha: 0.35),
-                      blurRadius: 16,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.confirmation_number_rounded,
-                  color: Colors.white,
-                  size: 30,
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ClinicColors.teal,
                 ),
               ),
-              const SizedBox(width: Space.lg),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'now_serving'.tr.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
+                    color: ClinicColors.slate,
+                  ),
+                ),
+              ),
+              if (nextStatus != null) StatusChip.queue(nextStatus!),
+            ],
+          ),
+          const SizedBox(height: Space.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      token == null
-                          ? 'No one in queue'
-                          : '${'next_token'.tr} $token',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: ClinicColors.ink,
-                        letterSpacing: -0.3,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        nextToken ?? '—',
+                        style: const TextStyle(
+                          fontSize: 44,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1,
+                          height: 1,
+                          color: ClinicColors.ink,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
-                      detail,
+                      nextDetail,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: ClinicColors.slate,
+                      ),
                     ),
                   ],
                 ),
               ),
-              if (status != null) ...[
-                const SizedBox(width: Space.sm),
-                StatusChip.queue(status!),
-              ],
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '$completed / $total',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: ClinicColors.tealDark,
+                    ),
+                  ),
+                  const Text(
+                    'visits done',
+                    style: TextStyle(fontSize: 12, color: ClinicColors.slate),
+                  ),
+                ],
+              ),
             ],
           ),
+          const SizedBox(height: Space.lg),
+          Row(
+            children: [
+              _MiniStat(
+                icon: Icons.hourglass_top_rounded,
+                value: '$waiting',
+                label: 'waiting'.tr,
+              ),
+              const SizedBox(width: Space.sm),
+              _MiniStat(
+                icon: Icons.medical_services_rounded,
+                value: '$serving',
+                label: 'serving'.tr,
+              ),
+              const SizedBox(width: Space.sm),
+              _MiniStat(
+                icon: Icons.confirmation_number_rounded,
+                value: nextToken ?? '—',
+                label: 'next_token'.tr,
+              ),
+            ],
+          ),
+          if (primaryLabel != null) ...[
+            const SizedBox(height: Space.lg),
+            PrimaryButton(
+              label: primaryLabel!,
+              icon: primaryIcon,
+              onPressed: onPrimary,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+  final IconData icon;
+  final String value;
+  final String label;
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.md,
+          vertical: Space.md,
+        ),
+        decoration: BoxDecoration(
+          color: ClinicColors.tealSoft.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(Radii.inner),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: ClinicColors.tealDark),
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: ClinicColors.ink,
+                ),
+              ),
+            ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5, color: ClinicColors.slate),
+            ),
+          ],
         ),
       ),
     );
@@ -526,15 +534,15 @@ class _QuickAction extends StatelessWidget {
   const _QuickAction({
     required this.icon,
     required this.label,
-    required this.accent,
-    required this.soft,
+    required this.caption,
+    required this.gradient,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
-  final Color accent;
-  final Color soft;
+  final String caption;
+  final List<Color> gradient;
   final VoidCallback onTap;
 
   @override
@@ -545,33 +553,180 @@ class _QuickAction extends StatelessWidget {
       child: PremiumCard(
         onTap: onTap,
         padding: const EdgeInsets.all(Space.lg),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: soft,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: accent, size: 22),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 13.5,
-                  color: ClinicColors.ink,
-                  height: 1.25,
+            Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: gradient,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: gradient.first.withValues(alpha: 0.34),
+                        blurRadius: 14,
+                        offset: const Offset(0, 7),
+                      ),
+                    ],
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 24),
                 ),
+                const Spacer(),
+                const Icon(
+                  Icons.arrow_outward_rounded,
+                  size: 17,
+                  color: ClinicColors.slate,
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.md),
+            Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 14.5,
+                color: ClinicColors.ink,
+                height: 1.25,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              caption,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: ClinicColors.slate,
+                fontSize: 11.5,
+                height: 1.3,
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Queue snapshot as a timeline: status node on a rail, never a bare list.
+class _QueueTimelineRow extends StatelessWidget {
+  const _QueueTimelineRow({
+    required this.entry,
+    required this.showName,
+    required this.isLast,
+  });
+
+  final QueueEntry entry;
+  final bool showName;
+  final bool isLast;
+
+  List<Color> get _nodeGradient => switch (entry.status) {
+        QueueStatus.serving => const [ClinicColors.tealDark, ClinicColors.mint],
+        QueueStatus.called => const [ClinicColors.amber, ClinicColors.gold],
+        QueueStatus.completed => const [ClinicColors.green, ClinicColors.mint],
+        QueueStatus.skipped => const [ClinicColors.violet, ClinicColors.blue],
+        QueueStatus.cancelled => const [ClinicColors.red, ClinicColors.amber],
+        QueueStatus.waiting => const [ClinicColors.blue, ClinicColors.sky],
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 52,
+            child: Column(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: _nodeGradient,
+                    ),
+                    borderRadius: BorderRadius.circular(17),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _nodeGradient.first.withValues(alpha: 0.30),
+                        blurRadius: 12,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      entry.token,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 2.5,
+                      margin: const EdgeInsets.symmetric(vertical: 5),
+                      decoration: BoxDecoration(
+                        color: ClinicColors.cardBorder,
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: isLast ? Space.sm : Space.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    showName ? entry.patientName : 'Token ${entry.token}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14.5,
+                      color: ClinicColors.ink,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${entry.practitionerName} · ${entry.room}'
+                    '${entry.priority ? ' · Priority' : ''}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: Space.sm),
+                  StatusChip.queue(entry.status),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

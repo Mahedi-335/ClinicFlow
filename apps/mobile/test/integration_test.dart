@@ -51,8 +51,7 @@ void main() {
     );
   });
 
-  test('refresh-on-401 is single-flight under concurrent requests',
-      () async {
+  test('refresh-on-401 is single-flight under concurrent requests', () async {
     var refreshCalls = 0;
     final tokens = FakeTokens('old-access', 'refresh-1');
     final client = ClinicFlowApiClient(
@@ -146,8 +145,11 @@ void main() {
       }),
     );
     expect(
-      await keyed.postJson('/appointments',
-          body: const {}, idempotencyKey: 'appointment-test-key',),
+      await keyed.postJson(
+        '/appointments',
+        body: const {},
+        idempotencyKey: 'appointment-test-key',
+      ),
       {'ok': true},
     );
     expect(keyedAttempts, 2);
@@ -223,8 +225,7 @@ void main() {
     expect(orders.single.flag, 'high');
   });
 
-  test('permission filtering from /auth/me payload with facility scope',
-      () {
+  test('permission filtering from /auth/me payload with facility scope', () {
     final user = SessionUser.fromJson({
       'userId': 'u1',
       'email': 'reception@clinic.example',
@@ -239,16 +240,24 @@ void main() {
         },
       ],
     });
-    expect(user.hasPermission('queue.manage', facilityId: 'facility-a'),
-        isTrue,);
-    expect(user.hasPermission('queue.manage', facilityId: 'facility-b'),
-        isFalse,);
-    expect(user.hasPermission('encounters.read', facilityId: 'facility-a'),
-        isFalse,);
+    expect(
+      user.hasPermission('queue.manage', facilityId: 'facility-a'),
+      isTrue,
+    );
+    expect(
+      user.hasPermission('queue.manage', facilityId: 'facility-b'),
+      isFalse,
+    );
+    expect(
+      user.hasPermission('encounters.read', facilityId: 'facility-a'),
+      isFalse,
+    );
     expect(clinicRoleForCodes(user.roleCodes), ClinicRole.receptionist);
     expect(clinicRoleForCodes({'billing_officer'}), ClinicRole.billing);
-    expect(clinicRoleForCodes({'organization_owner'}),
-        ClinicRole.administrator,);
+    expect(
+      clinicRoleForCodes({'organization_owner'}),
+      ClinicRole.administrator,
+    );
   });
 
   test('offline drafts and cache survive store round-trip', () async {
@@ -263,7 +272,9 @@ void main() {
     expect(await drafts.load('clinical-note'), isNull);
 
     final cache = CacheStore(store);
-    await cache.saveJson('dashboard', {'appointments': {'total': 5}});
+    await cache.saveJson('dashboard', {
+      'appointments': {'total': 5},
+    });
     final dashboard = await cache.loadJson('dashboard') as Map;
     expect((dashboard['appointments'] as Map)['total'], 5);
   });
@@ -289,13 +300,15 @@ void main() {
     await service.connect(facilityId: 'facility-a');
     expect(service.status, QueueConnection.connected);
     expect(transports.single.sent.single, contains('"audience":"staff"'));
-    transports.single.controller.add(jsonEncode({
-      'type': 'queue.updated',
-      'facilityId': 'facility-a',
-      'queueId': 'q1',
-      'audience': 'display',
-      'nowServing': 7,
-    }),);
+    transports.single.controller.add(
+      jsonEncode({
+        'type': 'queue.updated',
+        'facilityId': 'facility-a',
+        'queueId': 'q1',
+        'audience': 'display',
+        'nowServing': 7,
+      }),
+    );
     await Future<void>.delayed(Duration.zero);
     expect(updates.single.queueId, 'q1');
     expect(updates.single.audience, 'display');

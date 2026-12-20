@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 /// ClinicFlow premium medical identity: deep navy + teal, calm slate
 /// surfaces, status always labelled with icon + text, never colour alone.
 abstract final class ClinicColors {
-  static const navy = Color(0xFF0B1F3A);
-  static const navySoft = Color(0xFF14304F);
-  static const navyDeep = Color(0xFF07162B);
-  static const teal = Color(0xFF0E9594);
-  static const tealDark = Color(0xFF0B7473);
-  static const tealSoft = Color(0xFFE3F4F3);
+  static const navy = Color(0xFF081C34);
+  static const navySoft = Color(0xFF10365E);
+  static const navyDeep = Color(0xFF04101F);
+  static const teal = Color(0xFF079B8A);
+  static const tealDark = Color(0xFF056B63);
+  static const tealSoft = Color(0xFFD9F2EA);
   static const amber = Color(0xFFB45309);
   static const amberSoft = Color(0xFFFEF3E2);
   static const red = Color(0xFFB42318);
@@ -19,15 +19,15 @@ abstract final class ClinicColors {
   static const blueSoft = Color(0xFFEAF1FE);
   static const violet = Color(0xFF6941C6);
   static const violetSoft = Color(0xFFF1EBFC);
-  static const ink = Color(0xFF12263F);
-  static const slate = Color(0xFF5B6B7F);
-  static const surface = Color(0xFFEEF3F8);
-  static const cardBorder = Color(0xFFDCE7F2);
-  static const mint = Color(0xFF2EC4B6);
-  static const mintSoft = Color(0xFFE0F7F3);
-  static const gold = Color(0xFFC98A1B);
+  static const ink = Color(0xFF0A1E33);
+  static const slate = Color(0xFF43607C);
+  static const surface = Color(0xFFF4F7F5);
+  static const cardBorder = Color(0xFFDCE8E1);
+  static const mint = Color(0xFF25D0B2);
+  static const mintSoft = Color(0xFFD3F5EA);
+  static const gold = Color(0xFFD98E0B);
   static const goldSoft = Color(0xFFFDF3DF);
-  static const sky = Color(0xFF38BDF8);
+  static const sky = Color(0xFF2FB9E8);
 }
 
 /// Spacing scale used everywhere; no magic gaps per screen.
@@ -38,12 +38,12 @@ abstract final class Space {
   static const lg = 16.0;
   static const xl = 20.0;
   static const xxl = 28.0;
-  static const page = 20.0;
+  static const page = 18.0;
 }
 
 abstract final class Radii {
-  static const card = 22.0;
-  static const inner = 16.0;
+  static const card = 26.0;
+  static const inner = 18.0;
   static const pill = 999.0;
 }
 
@@ -106,7 +106,7 @@ ThemeData clinicFlowTheme() {
       headlineSmall: const TextStyle(
         fontFamily: 'Roboto',
         fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
-        fontSize: 25,
+        fontSize: 27,
         fontWeight: FontWeight.w800,
         color: ClinicColors.ink,
         letterSpacing: -0.4,
@@ -114,7 +114,7 @@ ThemeData clinicFlowTheme() {
       titleLarge: const TextStyle(
         fontFamily: 'Roboto',
         fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
-        fontSize: 20,
+        fontSize: 21,
         fontWeight: FontWeight.w800,
         color: ClinicColors.ink,
         letterSpacing: -0.3,
@@ -122,14 +122,14 @@ ThemeData clinicFlowTheme() {
       titleMedium: const TextStyle(
         fontFamily: 'Roboto',
         fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
-        fontSize: 16,
+        fontSize: 16.5,
         fontWeight: FontWeight.w700,
         color: ClinicColors.ink,
       ),
       bodyMedium: const TextStyle(
         fontFamily: 'Roboto',
         fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
-        fontSize: 14,
+        fontSize: 14.5,
         height: 1.4,
         color: ClinicColors.ink,
       ),
@@ -180,7 +180,7 @@ ThemeData clinicFlowTheme() {
       style: FilledButton.styleFrom(
         backgroundColor: ClinicColors.navy,
         foregroundColor: Colors.white,
-        minimumSize: const Size(48, 54),
+        minimumSize: const Size(48, 56),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Radii.inner),
         ),
@@ -195,7 +195,7 @@ ThemeData clinicFlowTheme() {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: ClinicColors.navy,
-        minimumSize: const Size(48, 54),
+        minimumSize: const Size(48, 56),
         side: const BorderSide(color: ClinicColors.cardBorder),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Radii.inner),
@@ -237,6 +237,23 @@ ThemeData clinicFlowTheme() {
       color: ClinicColors.cardBorder,
       thickness: 1,
       space: 1,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      titleTextStyle: const TextStyle(
+        fontFamily: 'Roboto',
+        fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+        fontSize: 20,
+        fontWeight: FontWeight.w800,
+        color: ClinicColors.ink,
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+      ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,

@@ -9,6 +9,9 @@ import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
+/// Patients: aurora register hero, prominent search, rich identity cards
+/// (gradient avatar, number, phone, age/sex, blood, allergy, last visit),
+/// a designed duplicate dialog, and a profile hero + timeline rail.
 class PatientsScreen extends StatefulWidget {
   const PatientsScreen({super.key});
 
@@ -18,6 +21,7 @@ class PatientsScreen extends StatefulWidget {
 
 class _PatientsScreenState extends State<PatientsScreen> {
   String _query = '';
+  String _filter = 'all';
 
   @override
   Widget build(BuildContext context) {
@@ -30,12 +34,31 @@ class _PatientsScreenState extends State<PatientsScreen> {
   }
 
   Widget _body(BuildContext context, ClinicRole role, List<Patient> patients) {
+    final live = Get.find<ClinicData>().isLive;
+    final data = Get.find<ClinicData>();
+    final todayIds = live
+        ? data.appointments.map((a) => a.patientId).toSet()
+        : DemoClinicData.instance.entries().map((e) => e.patientName).toSet();
+    final visible = patients.where((patient) {
+      return switch (_filter) {
+        'allergy' => patient.allergies.isNotEmpty,
+        'today' => live
+            ? todayIds.contains(patient.id)
+            : todayIds.contains(patient.name),
+        _ => true,
+      };
+    }).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(
+        SlimTitle(
           title: 'patients'.tr,
-          subtitle: 'Search by name, phone, patient number or ID',
+          subtitle: '${patients.length} ${'on_record'.tr}',
+          actionIcon: role.canBook ? Icons.add_rounded : null,
+          actionTooltip: 'register_patient'.tr,
+          onAction: role.canBook
+              ? () => Get.to<void>(() => const PatientRegistrationScreen())
+              : null,
         ),
         const SizedBox(height: Space.lg),
         SearchField(
@@ -46,86 +69,180 @@ class _PatientsScreenState extends State<PatientsScreen> {
             if (data.isLive) data.searchPatients(value);
           },
         ),
+        const SizedBox(height: Space.md),
+        Wrap(
+          spacing: Space.sm,
+          runSpacing: Space.sm,
+          children: [
+            for (final (key, label) in [
+              ('all', 'all'.tr),
+              ('allergy', 'allergy'.tr),
+              ('today', 'today_filter'.tr),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: _filter == key,
+                showCheckmark: false,
+                selectedColor: ClinicColors.tealDark,
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: ClinicColors.cardBorder),
+                labelStyle: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: _filter == key ? Colors.white : ClinicColors.ink,
+                ),
+                onSelected: (_) => setState(() => _filter = key),
+              ),
+          ],
+        ),
         const SizedBox(height: Space.lg),
-        if (patients.isEmpty)
+        if (visible.isEmpty)
           StateView.empty(title: 'No patient found')
         else
-          for (final patient in patients) ...[
-            PremiumCard(
-              onTap: () =>
-                  Get.to<void>(() => PatientProfileScreen(patient: patient)),
-              child: Row(
-                children: [
-                  AvatarBadge(initials: patient.initials),
-                  const SizedBox(width: Space.lg),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          patient.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: ClinicColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${patient.patientNumber} · ${patient.phone}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            _MiniChip(
-                              icon: Icons.cake_rounded,
-                              label: '${patient.ageLabel} · ${patient.sex}',
-                            ),
-                            if (role.canClinical && patient.bloodGroup != null)
-                              _MiniChip(
-                                icon: Icons.bloodtype_rounded,
-                                label: patient.bloodGroup!,
-                                color: ClinicColors.red,
-                                soft: ClinicColors.redSoft,
-                              ),
-                            if (role.canClinical &&
-                                patient.allergies.isNotEmpty)
-                              const _MiniChip(
-                                icon: Icons.warning_rounded,
-                                label: 'Allergy',
-                                color: ClinicColors.amber,
-                                soft: ClinicColors.amberSoft,
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: ClinicColors.slate,
-                  ),
-                ],
+          for (var i = 0; i < visible.length; i++) ...[
+            AnimatedEntrance(
+              delay: Duration(milliseconds: 50 * i),
+              child: _PatientCard(
+                patient: visible[i],
+                role: role,
+                // Last-visit is demo timeline data; never invent it live.
+                lastVisit: live
+                    ? null
+                    : DemoClinicData.instance
+                        .timeline(visible[i].id)
+                        .first
+                        .when,
+                onTap: () => Get.to<void>(
+                  () => PatientProfileScreen(patient: visible[i]),
+                ),
               ),
             ),
             const SizedBox(height: Space.md),
           ],
-        if (role.canBook) ...[
-          const SizedBox(height: Space.sm),
-          PrimaryButton(
-            label: 'register_patient'.tr,
-            icon: Icons.person_add_rounded,
-            onPressed: () =>
-                Get.to<void>(() => const PatientRegistrationScreen()),
-          ),
-        ],
       ],
+    );
+  }
+}
+
+class _PatientCard extends StatelessWidget {
+  const _PatientCard({
+    required this.patient,
+    required this.role,
+    required this.lastVisit,
+    required this.onTap,
+  });
+
+  final Patient patient;
+  final ClinicRole role;
+  final String? lastVisit;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '${patient.name}, ${patient.patientNumber}',
+      child: PremiumCard(
+        onTap: onTap,
+        padding: const EdgeInsets.all(Space.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AvatarBadge(initials: patient.initials, size: 58),
+                const SizedBox(width: Space.lg),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        patient.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16.5,
+                          color: ClinicColors.ink,
+                          letterSpacing: -0.2,
+                          height: 1.25,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          _MiniChip(
+                            icon: Icons.badge_rounded,
+                            label: patient.patientNumber,
+                            color: ClinicColors.navy,
+                            soft: ClinicColors.blueSoft,
+                          ),
+                          _MiniChip(
+                            icon: Icons.phone_rounded,
+                            label: patient.phone,
+                            color: ClinicColors.slate,
+                            soft: ClinicColors.surface,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: Space.sm),
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: ClinicColors.tealSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: ClinicColors.tealDark,
+                    size: 20,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.md),
+            const Divider(),
+            const SizedBox(height: Space.md),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _MiniChip(
+                  icon: Icons.cake_rounded,
+                  label: '${patient.ageLabel} · ${patient.sex}',
+                ),
+                if (role.canClinical && patient.bloodGroup != null)
+                  _MiniChip(
+                    icon: Icons.bloodtype_rounded,
+                    label: 'Blood ${patient.bloodGroup}',
+                    color: ClinicColors.red,
+                    soft: ClinicColors.redSoft,
+                  ),
+                if (role.canClinical && patient.allergies.isNotEmpty)
+                  _MiniChip(
+                    icon: Icons.warning_rounded,
+                    label: 'Allergy: ${patient.allergies.first}',
+                    color: ClinicColors.amber,
+                    soft: ClinicColors.amberSoft,
+                  ),
+                if (lastVisit != null)
+                  _MiniChip(
+                    icon: Icons.history_rounded,
+                    label: 'Last visit · $lastVisit',
+                    color: ClinicColors.violet,
+                    soft: ClinicColors.violetSoft,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -178,52 +295,183 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
     super.dispose();
   }
 
+  /// One designed duplicate dialog for live and demo: candidate identity
+  /// cards, the safe choice first, register-anyway clearly secondary.
+  Future<bool> _confirmDuplicate(
+    List<({String name, String detail, String reason})> candidates,
+  ) async {
+    if (!mounted) return false;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: Space.lg,
+          vertical: Space.xl,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        titlePadding: const EdgeInsets.fromLTRB(
+          Space.xl,
+          Space.xl,
+          Space.xl,
+          0,
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(
+          Space.xl,
+          Space.lg,
+          Space.xl,
+          0,
+        ),
+        actionsPadding: const EdgeInsets.all(Space.xl),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [ClinicColors.amber, ClinicColors.gold],
+                ),
+                borderRadius: BorderRadius.circular(19),
+                boxShadow: [
+                  BoxShadow(
+                    color: ClinicColors.amber.withValues(alpha: 0.34),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.people_alt_rounded,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
+            const SizedBox(height: Space.lg),
+            const Text(
+              'Possible duplicate patient',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: ClinicColors.ink,
+                letterSpacing: -0.3,
+                height: 1.25,
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'A similar patient already exists. ClinicFlow never '
+                'merges records automatically.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: Space.lg),
+              for (final candidate in candidates) ...[
+                Container(
+                  padding: const EdgeInsets.all(Space.md),
+                  decoration: BoxDecoration(
+                    color: ClinicColors.amberSoft,
+                    borderRadius: BorderRadius.circular(Radii.inner),
+                    border: Border.all(
+                      color: ClinicColors.amber.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AvatarBadge(
+                        initials: candidate.name.isEmpty
+                            ? '?'
+                            : candidate.name.trim()[0].toUpperCase(),
+                        size: 46,
+                      ),
+                      const SizedBox(width: Space.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              candidate.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: ClinicColors.ink,
+                                height: 1.25,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              candidate.detail,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 6),
+                            _MiniChip(
+                              icon: Icons.link_rounded,
+                              label: candidate.reason,
+                              color: ClinicColors.amber,
+                              soft: Colors.white,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Space.sm),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PrimaryButton(
+                label: 'Use existing patient',
+                icon: Icons.how_to_reg_rounded,
+                onPressed: () => Navigator.pop(context, false),
+              ),
+              const SizedBox(height: Space.sm),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: ClinicColors.amber,
+                    side: BorderSide(
+                      color: ClinicColors.amber.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  onPressed: () => Navigator.pop(context, true),
+                  icon: const Icon(Icons.person_add_rounded, size: 19),
+                  label: const Text(
+                    'Register anyway',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return proceed == true;
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final data = Get.find<ClinicData>();
     if (data.isLive) {
-      Future<bool> confirmDuplicate(
-        List<Map<String, dynamic>> candidates,
-      ) async {
-        if (!mounted) return false;
-        final proceed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Possible duplicate patient'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'A similar patient already exists. ClinicFlow never '
-                  'merges records automatically.',
-                ),
-                const SizedBox(height: Space.lg),
-                for (final c in candidates)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('${c['fullName'] ?? c['name'] ?? 'Patient'}'),
-                    subtitle: Text(
-                      '${c['patientNumber'] ?? ''} · ${c['phone'] ?? ''} · ${(c['reasons'] as List?)?.join(', ') ?? 'possible match'}',
-                    ),
-                  ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Use existing patient'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Register anyway'),
-              ),
-            ],
-          ),
-        );
-        return proceed == true;
-      }
-
       try {
         Patient patient;
         try {
@@ -234,7 +482,15 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
           );
         } on ApiException catch (e) {
           if (!e.isDuplicatePatient) rethrow;
-          if (!await confirmDuplicate(e.candidates)) return;
+          final confirmed = await _confirmDuplicate([
+            for (final c in e.candidates)
+              (
+                name: '${c['fullName'] ?? c['name'] ?? 'Patient'}',
+                detail: '${c['patientNumber'] ?? ''} · ${c['phone'] ?? ''}',
+                reason: (c['reasons'] as List?)?.join(', ') ?? 'possible match',
+              ),
+          ]);
+          if (!confirmed) return;
           patient = await data.repositories.registerPatient(
             fullName: _name.text,
             phone: _phone.text,
@@ -264,55 +520,15 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
         )
         .toList();
     if (duplicate.isNotEmpty && mounted) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Radii.card),
+      final proceed = await _confirmDuplicate([
+        for (final candidate in duplicate)
+          (
+            name: candidate.name,
+            detail: '${candidate.patientNumber} · ${candidate.phone}',
+            reason: 'same phone number',
           ),
-          icon: const Icon(
-            Icons.warning_amber_rounded,
-            color: ClinicColors.amber,
-            size: 36,
-          ),
-          title: const Text('Possible duplicate patient'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'A patient with this phone number already exists. '
-                'ClinicFlow never merges records automatically.',
-              ),
-              const SizedBox(height: Space.lg),
-              for (final candidate in duplicate)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: AvatarBadge(initials: candidate.initials, size: 42),
-                  title: Text(
-                    candidate.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    '${candidate.patientNumber} · ${candidate.phone} · same phone',
-                  ),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Use existing patient'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Register anyway'),
-            ),
-          ],
-        ),
-      );
-      if (proceed != true) return;
+      ]);
+      if (!proceed) return;
     }
     if (!mounted) return;
     Get.back<void>();
@@ -325,68 +541,155 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
       title: 'register_patient'.tr,
       subtitle: 'Duplicate check runs before saving',
       children: [
+        Container(
+          padding: const EdgeInsets.all(Space.lg),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [ClinicColors.tealSoft, ClinicColors.mintSoft],
+            ),
+            borderRadius: BorderRadius.circular(Radii.card),
+            border: Border.all(
+              color: ClinicColors.teal.withValues(alpha: 0.28),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  gradient: tealGradient,
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: const Icon(
+                  Icons.shield_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'One record per patient',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: ClinicColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'We check name and phone first, so the same person '
+                      'never gets two patient numbers.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Space.xl),
         Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextFormField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  labelText: 'Full name',
-                  prefixIcon: Icon(Icons.person_outline_rounded),
-                ),
-                validator: (value) => (value == null || value.trim().length < 3)
-                    ? 'Enter the patient name'
-                    : null,
-              ),
-              const SizedBox(height: Space.lg),
-              TextFormField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Mobile number',
-                  hintText: '01712-345678',
-                  prefixIcon: Icon(Icons.phone_rounded),
-                ),
-                validator: (value) =>
-                    (value == null || value.trim().length < 10)
-                        ? 'Enter a valid mobile number'
-                        : null,
-              ),
-              const SizedBox(height: Space.lg),
-              const TextField(
-                decoration: InputDecoration(
-                  labelText: 'Date of birth / age',
-                  hintText: 'e.g. 12 Mar 1990 or 34 years',
-                  prefixIcon: Icon(Icons.cake_rounded),
-                ),
-              ),
-              const SizedBox(height: Space.lg),
-              Wrap(
-                spacing: Space.sm,
-                children: [
-                  for (final sex in ['Female', 'Male', 'Other'])
-                    ChoiceChip(
-                      label: Text(sex),
-                      selected: _sex == sex,
-                      onSelected: (_) => setState(() => _sex = sex),
+              const SectionHeader(title: 'Identity'),
+              const SizedBox(height: Space.md),
+              PremiumCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      controller: _name,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Full name',
+                        prefixIcon: Icon(Icons.person_outline_rounded),
+                      ),
+                      validator: (value) =>
+                          (value == null || value.trim().length < 3)
+                              ? 'Enter the patient name'
+                              : null,
                     ),
-                ],
-              ),
-              const SizedBox(height: Space.lg),
-              const TextField(
-                decoration: InputDecoration(
-                  labelText: 'Emergency contact',
-                  prefixIcon: Icon(Icons.emergency_rounded),
+                    const SizedBox(height: Space.lg),
+                    const TextField(
+                      decoration: InputDecoration(
+                        labelText: 'Date of birth / age',
+                        hintText: 'e.g. 12 Mar 1990 or 34 years',
+                        prefixIcon: Icon(Icons.cake_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: Space.lg),
+                    Text(
+                      'Sex',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: ClinicColors.ink,
+                          ),
+                    ),
+                    const SizedBox(height: Space.sm),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final sex in ['Female', 'Male', 'Other']) ...[
+                            Expanded(
+                              child: _SexTile(
+                                label: sex,
+                                selected: _sex == sex,
+                                onTap: () => setState(() => _sex = sex),
+                              ),
+                            ),
+                            if (sex != 'Other') const SizedBox(width: Space.sm),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: Space.lg),
-              const TextField(
-                decoration: InputDecoration(
-                  labelText: 'National ID (optional)',
-                  prefixIcon: Icon(Icons.badge_rounded),
+              const SizedBox(height: Space.xl),
+              const SectionHeader(title: 'Contact & safety'),
+              const SizedBox(height: Space.md),
+              PremiumCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Mobile number',
+                        hintText: '01712-345678',
+                        prefixIcon: Icon(Icons.phone_rounded),
+                      ),
+                      validator: (value) =>
+                          (value == null || value.trim().length < 10)
+                              ? 'Enter a valid mobile number'
+                              : null,
+                    ),
+                    const SizedBox(height: Space.lg),
+                    const TextField(
+                      decoration: InputDecoration(
+                        labelText: 'Emergency contact',
+                        prefixIcon: Icon(Icons.emergency_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: Space.lg),
+                    const TextField(
+                      decoration: InputDecoration(
+                        labelText: 'National ID (optional)',
+                        prefixIcon: Icon(Icons.badge_rounded),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: Space.xl),
@@ -399,6 +702,75 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SexTile extends StatelessWidget {
+  const _SexTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Radii.inner),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            constraints: const BoxConstraints(minHeight: 52),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.sm,
+              vertical: Space.md,
+            ),
+            decoration: BoxDecoration(
+              gradient: selected ? heroGradient : null,
+              color: selected ? null : Colors.white,
+              borderRadius: BorderRadius.circular(Radii.inner),
+              border: Border.all(
+                color: selected ? Colors.transparent : ClinicColors.cardBorder,
+              ),
+              boxShadow: selected ? softShadow(0.16) : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  selected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                  size: 16,
+                  color: selected ? ClinicColors.mint : ClinicColors.slate,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: selected ? Colors.white : ClinicColors.ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -417,6 +789,15 @@ class PatientProfileScreen extends StatelessWidget {
         _ => Icons.calendar_month_rounded,
       };
 
+  List<Color> _gradientFor(String kind) => switch (kind) {
+        'encounter' => const [ClinicColors.tealDark, ClinicColors.mint],
+        'prescription' => const [ClinicColors.violet, ClinicColors.blue],
+        'result' => const [ClinicColors.amber, ClinicColors.gold],
+        'invoice' => const [ClinicColors.green, ClinicColors.mint],
+        'document' => const [ClinicColors.navy, ClinicColors.tealDark],
+        _ => const [ClinicColors.blue, ClinicColors.sky],
+      };
+
   @override
   Widget build(BuildContext context) {
     final role = Get.find<ShellController>().role.value;
@@ -426,112 +807,123 @@ class PatientProfileScreen extends StatelessWidget {
       subtitle:
           '${patient.patientNumber} · ${patient.ageLabel} · ${patient.sex}',
       children: [
-        PremiumCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  AvatarBadge(initials: patient.initials, size: 56),
-                  const SizedBox(width: Space.lg),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          patient.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text(
-                          patient.phone,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Call patient',
-                    onPressed: () =>
-                        showClinicSnack('Calling is wired in Phase 9.'),
-                    icon: const Icon(
-                      Icons.call_rounded,
-                      color: ClinicColors.tealDark,
-                    ),
-                  ),
-                ],
-              ),
-              if (patient.emergencyContact != null) ...[
-                const SizedBox(height: Space.lg),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.emergency_rounded,
-                      size: 18,
-                      color: ClinicColors.amber,
-                    ),
-                    const SizedBox(width: Space.sm),
-                    Expanded(
-                      child: Text(
-                        'Emergency: ${patient.emergencyContact}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
+        AnimatedEntrance(child: _ProfileHero(patient: patient)),
         const SizedBox(height: Space.xl),
         if (role.canClinical) ...[
           const SectionHeader(title: 'Clinical summary'),
           const SizedBox(height: Space.md),
-          if (patient.allergies.isNotEmpty)
+          if (patient.allergies.isNotEmpty) ...[
             Container(
               padding: const EdgeInsets.all(Space.lg),
               decoration: BoxDecoration(
-                color: ClinicColors.redSoft,
-                borderRadius: BorderRadius.circular(Radii.inner),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [ClinicColors.redSoft, ClinicColors.amberSoft],
+                ),
+                borderRadius: BorderRadius.circular(Radii.card),
                 border: Border.all(
-                  color: ClinicColors.red.withValues(alpha: 0.35),
+                  color: ClinicColors.red.withValues(alpha: 0.38),
                 ),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.warning_rounded, color: ClinicColors.red),
-                  const SizedBox(width: Space.sm),
-                  Expanded(
-                    child: Text(
-                      'Allergy: ${patient.allergies.join(', ')}',
-                      style: const TextStyle(
-                        color: ClinicColors.red,
-                        fontWeight: FontWeight.w800,
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [ClinicColors.red, ClinicColors.amber],
                       ),
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: const Icon(
+                      Icons.warning_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: Space.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'ALLERGY ALERT',
+                          style: TextStyle(
+                            color: ClinicColors.red,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          patient.allergies.join(', '),
+                          style: const TextStyle(
+                            color: ClinicColors.red,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
+            const SizedBox(height: Space.md),
+          ],
+          EqualMetricRow(
+            left: MetricCard(
+              label: 'Blood group',
+              value: patient.bloodGroup ?? '—',
+              icon: Icons.bloodtype_rounded,
+              accent: ClinicColors.red,
+              soft: ClinicColors.redSoft,
+            ),
+            right: MetricCard(
+              label: 'Long-term conditions',
+              value: '${patient.conditions.length}',
+              icon: Icons.monitor_heart_rounded,
+              accent: ClinicColors.violet,
+              soft: ClinicColors.violetSoft,
+            ),
+          ),
           const SizedBox(height: Space.md),
           PremiumCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Blood group: ${patient.bloodGroup ?? '—'}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: Space.sm),
-                Text(
                   patient.conditions.isEmpty
                       ? 'No long-term condition recorded.'
-                      : 'Conditions: ${patient.conditions.join(', ')}',
-                  style: Theme.of(context).textTheme.bodySmall,
+                      : 'Conditions',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: ClinicColors.ink,
+                  ),
                 ),
+                if (patient.conditions.isNotEmpty) ...[
+                  const SizedBox(height: Space.md),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final condition in patient.conditions)
+                        _MiniChip(
+                          icon: Icons.monitor_heart_rounded,
+                          label: condition,
+                          color: ClinicColors.violet,
+                          soft: ClinicColors.violetSoft,
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -545,65 +937,317 @@ class PatientProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: Space.md),
         PremiumCard(
-          padding: EdgeInsets.zero,
+          padding: const EdgeInsets.fromLTRB(
+            Space.lg,
+            Space.lg,
+            Space.lg,
+            Space.sm,
+          ),
           child: Column(
             children: [
-              for (var i = 0; i < timeline.length; i++) ...[
-                ListTile(
-                  leading: Column(
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              ClinicColors.tealSoft,
-                              ClinicColors.mintSoft,
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: ClinicColors.teal.withValues(alpha: 0.22),
-                          ),
-                        ),
-                        child: Icon(
-                          _iconFor(timeline[i].kind),
-                          color: ClinicColors.tealDark,
-                          size: 20,
-                        ),
-                      ),
-                      if (i < timeline.length - 1)
-                        Expanded(
-                          child: Container(
-                            width: 2,
-                            margin: const EdgeInsets.only(top: 4),
-                            color: ClinicColors.cardBorder,
-                          ),
-                        ),
-                    ],
-                  ),
-                  title: Text(
-                    timeline[i].title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    '${timeline[i].subtitle}\n${timeline[i].when}',
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  isThreeLine: true,
+              for (var i = 0; i < timeline.length; i++)
+                _TimelineRow(
+                  event: timeline[i],
+                  icon: _iconFor(timeline[i].kind),
+                  gradient: _gradientFor(timeline[i].kind),
+                  isLast: i == timeline.length - 1,
                 ),
-                if (i < timeline.length - 1) const Divider(indent: 72),
-              ],
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ProfileHero extends StatelessWidget {
+  const _ProfileHero({required this.patient});
+
+  final Patient patient;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: ClinicColors.cardBorder),
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: [
+          BoxShadow(
+            color: ClinicColors.navy.withValues(alpha: 0.08),
+            blurRadius: 28,
+            offset: const Offset(0, 15),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(Space.xl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AvatarBadge(initials: patient.initials, size: 68),
+                      const SizedBox(width: Space.lg),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              patient.name,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: ClinicColors.ink,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                height: 1.25,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                _GlassChip(
+                                  icon: Icons.badge_rounded,
+                                  label: patient.patientNumber,
+                                ),
+                                _GlassChip(
+                                  icon: Icons.cake_rounded,
+                                  label: '${patient.ageLabel} · ${patient.sex}',
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: Space.lg),
+                  Container(
+                    constraints: const BoxConstraints(minHeight: 56),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Space.lg,
+                      vertical: Space.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ClinicColors.tealSoft.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(Radii.inner),
+                      border: Border.all(color: ClinicColors.cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.phone_rounded,
+                          color: ClinicColors.mint,
+                          size: 20,
+                        ),
+                        const SizedBox(width: Space.md),
+                        Expanded(
+                          child: Text(
+                            patient.phone,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: ClinicColors.ink,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Call patient',
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          onPressed: () =>
+                              showClinicSnack('Calling is wired in Phase 9.'),
+                          icon: const Icon(
+                            Icons.call_rounded,
+                            color: ClinicColors.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (patient.emergencyContact != null) ...[
+                    const SizedBox(height: Space.md),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.emergency_rounded,
+                          size: 18,
+                          color: ClinicColors.gold,
+                        ),
+                        const SizedBox(width: Space.sm),
+                        Expanded(
+                          child: Text(
+                            'Emergency: ${patient.emergencyContact}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: ClinicColors.slate,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassChip extends StatelessWidget {
+  const _GlassChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(Radii.pill),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: ClinicColors.mint),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: ClinicColors.ink,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimelineRow extends StatelessWidget {
+  const _TimelineRow({
+    required this.event,
+    required this.icon,
+    required this.gradient,
+    required this.isLast,
+  });
+
+  final TimelineEvent event;
+  final IconData icon;
+  final List<Color> gradient;
+  final bool isLast;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 46,
+            child: Column(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: gradient,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: gradient.first.withValues(alpha: 0.28),
+                        blurRadius: 11,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 21),
+                ),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 2.5,
+                      margin: const EdgeInsets.symmetric(vertical: 5),
+                      decoration: BoxDecoration(
+                        color: ClinicColors.cardBorder,
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: isLast ? Space.sm : Space.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    event.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14.5,
+                      color: ClinicColors.ink,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    event.subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 6),
+                  _MiniChip(
+                    icon: Icons.schedule_rounded,
+                    label: event.when,
+                    color: ClinicColors.slate,
+                    soft: ClinicColors.surface,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -624,13 +1268,13 @@ class _MiniChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
         color: soft,
         borderRadius: BorderRadius.circular(Radii.pill),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 170),
+        constraints: const BoxConstraints(maxWidth: 220),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

@@ -60,9 +60,9 @@ void main() {
     expect(tabs, isNot(contains(ShellTab.consult)));
     expect(tabs, isNot(contains(ShellTab.billing)));
 
-    await tester.tap(find.text('Billing').first);
+    // Role switcher lives in More > Settings now, not a header chip row.
+    Get.find<ShellController>().selectRole(ClinicRole.billing);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Invoices, payments, refunds'), findsWidgets);
     // Billing role must not get the doctor workspace tab.
     final billingTabs =
         Get.find<ShellController>().destinations.map((d) => d.tab).toList();
@@ -91,7 +91,8 @@ void main() {
       '01712-345678',
     );
     await tester.ensureVisible(find.text('Register patient').last);
-    await tester.tap(find.text('Register patient').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Register patient').last, warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.text('Possible duplicate patient'), findsOneWidget);
     expect(find.textContaining('never merges'), findsOneWidget);

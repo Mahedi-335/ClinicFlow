@@ -180,25 +180,30 @@ class GradientHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, 0),
+      margin: EdgeInsets.zero,
       decoration: BoxDecoration(
         gradient: heroGradient,
-        borderRadius: BorderRadius.circular(30),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
         boxShadow: [
           BoxShadow(
-            color: ClinicColors.navy.withValues(alpha: 0.28),
-            blurRadius: 28,
-            offset: const Offset(0, 14),
+            color: ClinicColors.navy.withValues(alpha: 0.32),
+            blurRadius: 32,
+            offset: const Offset(0, 16),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
         child: Stack(
           children: [
             const Positioned.fill(child: PulseMotif()),
             Padding(
-              padding: const EdgeInsets.all(Space.xl),
+              padding: const EdgeInsets.fromLTRB(
+                Space.page,
+                Space.xl,
+                Space.page,
+                Space.xxl,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -211,15 +216,18 @@ class GradientHeader extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                ),
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -300,22 +308,20 @@ class SectionHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 4,
-          height: 26,
-          margin: const EdgeInsets.only(top: 2, right: Space.md),
-          decoration: BoxDecoration(
-            gradient: tealGradient,
-            borderRadius: BorderRadius.circular(Radii.pill),
-          ),
-        ),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 title,
-                style: Theme.of(context).textTheme.titleLarge,
+                style: const TextStyle(
+                  fontFamily: 'Roboto',
+                  fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: ClinicColors.ink,
+                  letterSpacing: -0.2,
+                ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -333,21 +339,225 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
+/// Slim per-screen title on the light canvas — the pattern real clinic
+/// apps use: large title left, small subtitle, ONE icon action right.
+/// No branded header blob, ever, on tab screens.
+class SlimTitle extends StatelessWidget {
+  const SlimTitle({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.actionIcon,
+    this.actionTooltip,
+    this.onAction,
+    this.trailing,
+  });
+  final String title;
+  final String? subtitle;
+  final IconData? actionIcon;
+  final String? actionTooltip;
+  final VoidCallback? onAction;
+  final Widget? trailing;
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Roboto',
+                  fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  color: ClinicColors.ink,
+                  letterSpacing: -0.6,
+                  height: 1.1,
+                ),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  subtitle!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Roboto',
+                    fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: ClinicColors.slate,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (trailing != null) trailing!,
+        if (actionIcon != null)
+          Semantics(
+            button: true,
+            label: actionTooltip ?? title,
+            child: Material(
+              color: Colors.white,
+              shape: const CircleBorder(
+                side: BorderSide(color: ClinicColors.cardBorder),
+              ),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onAction,
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Icon(
+                    actionIcon,
+                    size: 23,
+                    color: ClinicColors.tealDark,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Small avatar + greeting row, home screen only.
+class GreetingRow extends StatelessWidget {
+  const GreetingRow({
+    super.key,
+    required this.greeting,
+    required this.subtitle,
+    required this.initials,
+    this.onBell,
+  });
+  final String greeting;
+  final String subtitle;
+  final String initials;
+  final VoidCallback? onBell;
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        CircleAvatar(
+          radius: 24,
+          backgroundColor: ClinicColors.tealSoft,
+          child: Text(
+            initials,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: ClinicColors.tealDark,
+            ),
+          ),
+        ),
+        const SizedBox(width: Space.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                greeting,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Roboto',
+                  fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: ClinicColors.ink,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Roboto',
+                  fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+                  fontSize: 13,
+                  color: ClinicColors.slate,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (onBell != null)
+          Material(
+            color: Colors.white,
+            shape: const CircleBorder(
+              side: BorderSide(color: ClinicColors.cardBorder),
+            ),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onBell,
+              child: const SizedBox(
+                width: 48,
+                height: 48,
+                child: Icon(
+                  Icons.notifications_none_rounded,
+                  size: 23,
+                  color: ClinicColors.tealDark,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class PremiumCard extends StatelessWidget {
   const PremiumCard({
     super.key,
     required this.child,
     this.onTap,
     this.padding = const EdgeInsets.all(Space.lg),
+    this.accent,
   });
 
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsets padding;
 
+  /// Optional luminous top accent strip.
+  final Color? accent;
+
   @override
   Widget build(BuildContext context) {
-    final content = Padding(padding: padding, child: child);
+    final padded = Padding(padding: padding, child: child);
+    final content = accent == null
+        ? padded
+        : Stack(
+            children: [
+              padded,
+              Positioned(
+                top: 0,
+                left: 22,
+                right: 22,
+                child: Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [accent!, accent!.withValues(alpha: 0.25)],
+                    ),
+                    borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -357,7 +567,18 @@ class PremiumCard extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(Radii.card),
         border: Border.all(color: ClinicColors.cardBorder),
-        boxShadow: softShadow(0.06),
+        boxShadow: [
+          BoxShadow(
+            color: ClinicColors.navy.withValues(alpha: 0.10),
+            blurRadius: 26,
+            offset: const Offset(0, 12),
+          ),
+          BoxShadow(
+            color: ClinicColors.teal.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: onTap == null
           ? content
@@ -406,18 +627,24 @@ class MetricCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
+                  width: 46,
+                  height: 46,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [soft, soft.withValues(alpha: 0.55)],
+                      colors: [accent, ClinicColors.mint],
                     ),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: accent.withValues(alpha: 0.18)),
+                    borderRadius: BorderRadius.circular(15),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.35),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
                   ),
-                  child: Icon(icon, color: accent, size: 22),
+                  child: Icon(icon, color: Colors.white, size: 24),
                 ),
                 const Spacer(),
                 if (trend != null)
@@ -435,7 +662,7 @@ class MetricCard extends StatelessWidget {
               child: Text(
                 value,
                 style: const TextStyle(
-                  fontSize: 26,
+                  fontSize: 30,
                   fontWeight: FontWeight.w800,
                   color: ClinicColors.ink,
                   letterSpacing: -0.6,
@@ -957,13 +1184,36 @@ class SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      onChanged: onChanged,
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon: const Icon(Icons.search_rounded, color: ClinicColors.slate),
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(Radii.pill),
+        border: Border.all(color: ClinicColors.cardBorder),
+        boxShadow: softShadow(0.08),
+      ),
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: hint,
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          prefixIcon: Container(
+            margin: const EdgeInsets.all(8),
+            decoration: const BoxDecoration(
+              gradient: tealGradient,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.search_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1217,7 +1467,7 @@ class PrimaryButton extends StatelessWidget {
       label: label,
       child: Container(
         width: double.infinity,
-        height: 56,
+        height: 58,
         decoration: BoxDecoration(
           gradient: enabled ? heroGradient : null,
           color: enabled ? null : ClinicColors.cardBorder,
@@ -1302,32 +1552,79 @@ class ClinicPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       floatingActionButton: floatingActionButton,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: Space.xxl),
-          children: [
-            GradientHeader(
-              title: title,
-              subtitle: subtitle,
-              trailing: IconButton(
-                tooltip: 'Back',
-                onPressed: () => Get.back<void>(),
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+      body: ColoredBox(
+        color: ClinicColors.surface,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: Space.xxl),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Space.sm,
+                  Space.sm,
+                  Space.page,
+                  0,
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Back',
+                      onPressed: () => Get.back<void>(),
+                      icon: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: ClinicColors.ink,
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Roboto',
+                              fontFamilyFallback: [
+                                'Noto Sans Bengali',
+                                'sans-serif',
+                              ],
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: ClinicColors.ink,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          if (subtitle.isNotEmpty)
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: ClinicColors.slate,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Space.page,
-                Space.xl,
-                Space.page,
-                0,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Space.page,
+                  Space.xl,
+                  Space.page,
+                  0,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -45,8 +45,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
             color: ClinicColors.tealDark,
             soft: ClinicColors.tealSoft,
           ),
-        'reviewed' => const StatusChip(
-            label: 'Reviewed',
+        'reviewed' => StatusChip(
+            label: 'reviewed'.tr,
             icon: Icons.verified_rounded,
             color: ClinicColors.green,
             soft: ClinicColors.greenSoft,
@@ -58,6 +58,18 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
             soft: ClinicColors.redSoft,
           ),
       };
+
+  Color _accent(DiagnosticOrder order) {
+    if (order.flag == 'critical') return ClinicColors.red;
+    return switch (order.status) {
+      'ordered' => ClinicColors.violet,
+      'collected' => ClinicColors.blue,
+      'processing' => ClinicColors.amber,
+      'completed' => ClinicColors.teal,
+      'reviewed' => ClinicColors.green,
+      _ => ClinicColors.red,
+    };
+  }
 
   Future<void> _advance(DiagnosticOrder order) async {
     final data = Get.find<ClinicData>();
@@ -151,6 +163,14 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         _ => null,
       };
 
+  IconData? _actionIcon(String status) => switch (status) {
+        'ordered' => Icons.science_rounded,
+        'collected' => Icons.biotech_rounded,
+        'processing' => Icons.edit_note_rounded,
+        'completed' => Icons.verified_rounded,
+        _ => null,
+      };
+
   @override
   Widget build(BuildContext context) {
     final role = Get.find<ShellController>().role.value;
@@ -174,23 +194,151 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   }
 
   Widget _body(BuildContext context, ClinicRole role) {
+    final active = _orders
+        .where((o) => o.status != 'reviewed' && o.status != 'cancelled')
+        .length;
+    final critical = _orders.where((o) => o.flag == 'critical').length;
+    final reviewed = _orders.where((o) => o.status == 'reviewed').length;
+    final criticalOrders = _orders.where((o) => o.flag == 'critical').toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(
+        SlimTitle(
           title: 'diagnostics'.tr,
           subtitle: 'Order → specimen → result → authorization',
         ),
         const SizedBox(height: Space.lg),
+        // Equal KPI tiles: the lab at a glance.
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: MetricCard(
+                  label: 'active_orders'.tr,
+                  value: '$active',
+                  icon: Icons.biotech_rounded,
+                  accent: ClinicColors.violet,
+                  soft: ClinicColors.violetSoft,
+                ),
+              ),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: MetricCard(
+                  label: 'critical'.tr,
+                  value: '$critical',
+                  icon: Icons.emergency_rounded,
+                  accent: ClinicColors.red,
+                  soft: ClinicColors.redSoft,
+                ),
+              ),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: MetricCard(
+                  label: 'reviewed'.tr,
+                  value: '$reviewed',
+                  icon: Icons.verified_rounded,
+                  accent: ClinicColors.green,
+                  soft: ClinicColors.greenSoft,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Space.md),
+        if (criticalOrders.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.all(Space.lg),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF8F1D12), ClinicColors.red],
+              ),
+              borderRadius: BorderRadius.circular(Radii.inner + 2),
+              boxShadow: [
+                BoxShadow(
+                  color: ClinicColors.red.withValues(alpha: 0.32),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.emergency_rounded,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: Space.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${'critical'.tr.toUpperCase()} · $critical',
+                        style: const TextStyle(
+                          color: Color(0xFFFFD9D2),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        criticalOrders
+                            .map((o) => '${o.testName} — ${o.patientName}')
+                            .join('\n'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Ordering doctor notified. Authorize urgently.',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.88),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Space.md),
+        ],
         Container(
           padding: const EdgeInsets.all(Space.lg),
           decoration: BoxDecoration(
             color: ClinicColors.blueSoft,
             borderRadius: BorderRadius.circular(Radii.inner),
+            border: Border.all(
+              color: ClinicColors.blue.withValues(alpha: 0.22),
+            ),
           ),
           child: const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info_rounded, color: ClinicColors.blue),
+              Icon(Icons.shield_rounded, color: ClinicColors.blue),
               SizedBox(width: Space.sm),
               Expanded(
                 child: Text(
@@ -199,6 +347,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                   style: TextStyle(
                     color: ClinicColors.blue,
                     fontWeight: FontWeight.w700,
+                    height: 1.4,
                   ),
                 ),
               ),
@@ -206,112 +355,17 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           ),
         ),
         const SizedBox(height: Space.lg),
-        for (final order in _orders) ...[
-          PremiumCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: ClinicColors.violetSoft,
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: const Icon(
-                        Icons.biotech_rounded,
-                        color: ClinicColors.violet,
-                      ),
-                    ),
-                    const SizedBox(width: Space.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            order.testName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: ClinicColors.ink,
-                            ),
-                          ),
-                          Text(
-                            order.patientName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    _chip(order.status),
-                  ],
-                ),
-                const SizedBox(height: Space.lg),
-                PipelineStepper(
-                  steps: const [
-                    'Order',
-                    'Collect',
-                    'Process',
-                    'Result',
-                    'Authorize',
-                  ],
-                  currentIndex: switch (order.status) {
-                    'ordered' => 0,
-                    'collected' => 1,
-                    'processing' => 2,
-                    'completed' => 3,
-                    'reviewed' => 4,
-                    _ => 0,
-                  },
-                  critical: order.flag == 'critical',
-                ),
-                if (order.resultValue != null) ...[
-                  const SizedBox(height: Space.lg),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Result: ${order.resultValue}'
-                          '${order.unit != null ? ' ${order.unit}' : ''}'
-                          '${order.enteredBy != null ? ' · entered by ${order.enteredBy}' : ''}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      if (order.flag != null)
-                        StatusChip(
-                          label: order.flag!.toUpperCase(),
-                          icon: order.flag == 'critical'
-                              ? Icons.emergency_rounded
-                              : Icons.flag_rounded,
-                          color: order.flag == 'normal'
-                              ? ClinicColors.green
-                              : ClinicColors.red,
-                          soft: order.flag == 'normal'
-                              ? ClinicColors.greenSoft
-                              : ClinicColors.redSoft,
-                        ),
-                    ],
-                  ),
-                ],
-                if (_actionLabel(order.status) != null) ...[
-                  const SizedBox(height: Space.lg),
-                  FilledButton.tonalIcon(
-                    onPressed: () => _advance(order),
-                    icon: const Icon(Icons.arrow_forward_rounded),
-                    label: Text(_actionLabel(order.status)!),
-                  ),
-                ],
-              ],
+        if (_orders.isEmpty)
+          StateView.empty(title: 'No diagnostic orders yet')
+        else
+          for (var i = 0; i < _orders.length; i++) ...[
+            AnimatedEntrance(
+              delay: Duration(milliseconds: 50 * i),
+              child: _orderCard(context, _orders[i]),
             ),
-          ),
-          const SizedBox(height: Space.md),
-        ],
+            const SizedBox(height: Space.md),
+          ],
+        const SizedBox(height: Space.sm),
         OutlinedButton.icon(
           onPressed: () => showClinicSnack(
             Get.find<ClinicData>().isLive
@@ -319,9 +373,253 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                 : 'New diagnostic order form connects in Phase 9.',
           ),
           icon: const Icon(Icons.add_rounded),
-          label: const Text('New diagnostic order'),
+          label: Text(
+            'new_order'.tr,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _orderCard(BuildContext context, DiagnosticOrder order) {
+    final accent = _accent(order);
+    final isCritical = order.flag == 'critical';
+    return PremiumCard(
+      padding: EdgeInsets.zero,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 6,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [accent, accent.withValues(alpha: 0.45)],
+                ),
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(Radii.card),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(Space.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            gradient: isCritical
+                                ? const LinearGradient(
+                                    colors: [
+                                      Color(0xFF8F1D12),
+                                      ClinicColors.red,
+                                    ],
+                                  )
+                                : heroGradient,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Icon(
+                            isCritical
+                                ? Icons.emergency_rounded
+                                : Icons.biotech_rounded,
+                            color:
+                                isCritical ? Colors.white : ClinicColors.mint,
+                          ),
+                        ),
+                        const SizedBox(width: Space.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                order.testName,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 17,
+                                  color: ClinicColors.ink,
+                                  letterSpacing: -0.2,
+                                  height: 1.2,
+                                ),
+                              ),
+                              Text(
+                                order.patientName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: Space.md),
+                    Wrap(
+                      spacing: Space.sm,
+                      runSpacing: Space.sm,
+                      children: [
+                        _chip(order.status),
+                        if (order.flag != null)
+                          StatusChip(
+                            label: order.flag!.toUpperCase(),
+                            icon: isCritical
+                                ? Icons.emergency_rounded
+                                : order.flag == 'normal'
+                                    ? Icons.check_circle_rounded
+                                    : Icons.flag_rounded,
+                            color: order.flag == 'normal'
+                                ? ClinicColors.green
+                                : ClinicColors.red,
+                            soft: order.flag == 'normal'
+                                ? ClinicColors.greenSoft
+                                : ClinicColors.redSoft,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: Space.lg),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Space.md,
+                        vertical: Space.md,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ClinicColors.surface.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(Radii.inner),
+                      ),
+                      child: PipelineStepper(
+                        steps: const [
+                          'Order',
+                          'Collect',
+                          'Process',
+                          'Result',
+                          'Authorize',
+                        ],
+                        currentIndex: switch (order.status) {
+                          'ordered' => 0,
+                          'collected' => 1,
+                          'processing' => 2,
+                          'completed' => 3,
+                          'reviewed' => 4,
+                          _ => 0,
+                        },
+                        critical: isCritical,
+                      ),
+                    ),
+                    if (order.resultValue != null) ...[
+                      const SizedBox(height: Space.md),
+                      Container(
+                        padding: const EdgeInsets.all(Space.lg),
+                        decoration: BoxDecoration(
+                          color: isCritical
+                              ? ClinicColors.redSoft
+                              : order.flag == 'normal'
+                                  ? ClinicColors.greenSoft
+                                  : ClinicColors.amberSoft,
+                          borderRadius: BorderRadius.circular(Radii.inner),
+                          border: Border.all(
+                            color: (isCritical
+                                    ? ClinicColors.red
+                                    : order.flag == 'normal'
+                                        ? ClinicColors.green
+                                        : ClinicColors.amber)
+                                .withValues(alpha: 0.30),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'result'.tr.toUpperCase(),
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 1.3,
+                                      color: isCritical
+                                          ? ClinicColors.red
+                                          : ClinicColors.slate,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      '${order.resultValue}'
+                                      '${order.unit != null ? ' ${order.unit}' : ''}',
+                                      style: TextStyle(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -0.6,
+                                        height: 1.05,
+                                        color: isCritical
+                                            ? ClinicColors.red
+                                            : ClinicColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  if (order.enteredBy != null)
+                                    Text(
+                                      'Entered by ${order.enteredBy}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (order.flag != null)
+                              StatusChip(
+                                label: order.flag!.toUpperCase(),
+                                icon: isCritical
+                                    ? Icons.emergency_rounded
+                                    : Icons.flag_rounded,
+                                color: order.flag == 'normal'
+                                    ? ClinicColors.green
+                                    : ClinicColors.red,
+                                soft: Colors.white.withValues(alpha: 0.85),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (_actionLabel(order.status) != null) ...[
+                      const SizedBox(height: Space.lg),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => _advance(order),
+                          icon: Icon(_actionIcon(order.status)),
+                          label: Text(
+                            _actionLabel(order.status)!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

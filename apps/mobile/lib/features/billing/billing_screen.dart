@@ -30,8 +30,8 @@ class _BillingScreenState extends State<BillingScreen> {
       );
     }
     if (invoice.balanceMinor <= 0) {
-      return const StatusChip(
-        label: 'Paid',
+      return StatusChip(
+        label: 'paid'.tr,
         icon: Icons.task_alt_rounded,
         color: ClinicColors.green,
         soft: ClinicColors.greenSoft,
@@ -58,8 +58,10 @@ class _BillingScreenState extends State<BillingScreen> {
     final role = Get.find<ShellController>().role.value;
     final data = Get.find<ClinicData>();
     if (data.isLive) {
-      if (!Get.find<ShellController>()
-          .canAny(['billing.create', 'payments.record'])) {
+      if (!Get.find<ShellController>().canAny([
+        'billing.create',
+        'payments.record',
+      ])) {
         return StateView.permission();
       }
       return Obx(() {
@@ -80,18 +82,22 @@ class _BillingScreenState extends State<BillingScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(
+        SlimTitle(
           title: 'billing'.tr,
           subtitle: 'Server-calculated totals · traceable payments',
         ),
         const SizedBox(height: Space.lg),
-        _MoneyHero(revenue: revenue, outstanding: outstanding),
+        _MoneyHero(
+          revenue: revenue,
+          outstanding: outstanding,
+          invoiceCount: _invoices.length,
+        ),
         const SizedBox(height: Space.md),
         EqualMetricRow(
           left: MetricCard(
             label: Get.find<ClinicData>().isLive
-                ? 'Collected'
-                : 'Collected (demo list)',
+                ? 'collected'.tr
+                : '${'collected'.tr} (demo)',
             value: formatMoney(revenue),
             icon: Icons.payments_rounded,
             accent: ClinicColors.green,
@@ -107,80 +113,198 @@ class _BillingScreenState extends State<BillingScreen> {
             trend: const [0.85, 0.75, 0.68, 0.55, 0.45, 0.32],
           ),
         ),
-        const SizedBox(height: Space.lg),
-        for (final invoice in _invoices) ...[
-          PremiumCard(
-            onTap: () async {
-              final updated = await Get.to<Invoice>(
-                () => InvoiceDetailScreen(invoice: invoice),
-              );
-              if (updated != null && mounted) {
-                setState(() {
-                  _invoices = [
-                    for (final i in _invoices)
-                      if (i.id == updated.id) updated else i,
-                  ];
-                });
-              }
-            },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            invoice.number,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: ClinicColors.ink,
-                            ),
-                          ),
-                          Text(
-                            invoice.patientName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    _chip(invoice),
-                  ],
-                ),
-                const SizedBox(height: Space.md),
-                _BalanceBar(invoice: invoice),
-                const SizedBox(height: Space.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Total ${formatMoney(invoice.totalMinor)}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    Text(
-                      invoice.balanceMinor <= 0
-                          ? 'No balance'
-                          : 'Balance ${formatMoney(invoice.balanceMinor)}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: invoice.balanceMinor <= 0
-                            ? ClinicColors.green
-                            : ClinicColors.red,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        const SizedBox(height: Space.xl),
+        SectionHeader(
+          title: 'Invoices',
+          subtitle: _invoices.isEmpty
+              ? 'Nothing billed yet'
+              : '${_invoices.length} invoice${_invoices.length == 1 ? '' : 's'} · tap for payment & receipt',
+        ),
+        const SizedBox(height: Space.md),
+        if (_invoices.isEmpty)
+          StateView.empty(title: 'No invoices yet')
+        else
+          for (var i = 0; i < _invoices.length; i++) ...[
+            AnimatedEntrance(
+              delay: Duration(milliseconds: 50 * i),
+              child: _invoiceCard(context, _invoices[i]),
             ),
-          ),
-          const SizedBox(height: Space.md),
-        ],
+            const SizedBox(height: Space.md),
+          ],
       ],
+    );
+  }
+
+  Widget _invoiceCard(BuildContext context, Invoice invoice) {
+    final paidOff = invoice.balanceMinor <= 0;
+    return PremiumCard(
+      padding: EdgeInsets.zero,
+      onTap: () async {
+        final updated = await Get.to<Invoice>(
+          () => InvoiceDetailScreen(invoice: invoice),
+        );
+        if (updated != null && mounted) {
+          setState(() {
+            _invoices = [
+              for (final i in _invoices)
+                if (i.id == updated.id) updated else i,
+            ];
+          });
+        }
+      },
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 6,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: paidOff
+                      ? [ClinicColors.green, ClinicColors.mint]
+                      : invoice.paidMinor > 0
+                          ? [ClinicColors.gold, ClinicColors.amber]
+                          : [ClinicColors.red, const Color(0xFFE5484D)],
+                ),
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(Radii.card),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(Space.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            gradient: heroGradient,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: const Icon(
+                            Icons.receipt_long_rounded,
+                            color: ClinicColors.mint,
+                          ),
+                        ),
+                        const SizedBox(width: Space.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                invoice.number,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16.5,
+                                  color: ClinicColors.ink,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                              Text(
+                                invoice.patientName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: ClinicColors.slate,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: Space.md),
+                    _chip(invoice),
+                    const SizedBox(height: Space.md),
+                    _BalanceBar(invoice: invoice),
+                    const SizedBox(height: Space.md),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'total'.tr.toUpperCase(),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.2,
+                                  color: ClinicColors.slate,
+                                ),
+                              ),
+                              Text(
+                                formatMoney(invoice.totalMinor),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: ClinicColors.slate,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: Space.md),
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                paidOff
+                                    ? 'paid'.tr.toUpperCase()
+                                    : 'balance_due'.tr.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.2,
+                                  color: paidOff
+                                      ? ClinicColors.green
+                                      : ClinicColors.red,
+                                ),
+                              ),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  paidOff
+                                      ? 'No balance'
+                                      : 'Balance ${formatMoney(invoice.balanceMinor)}',
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.3,
+                                    color: paidOff
+                                        ? ClinicColors.green
+                                        : ClinicColors.red,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -270,42 +394,59 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final paidOff = _invoice.balanceMinor <= 0;
     return ClinicPage(
       title: _invoice.number,
       subtitle: _invoice.patientName,
       children: [
+        _InvoiceHero(invoice: _invoice),
+        const SizedBox(height: Space.lg),
         PremiumCard(
+          padding: const EdgeInsets.all(Space.xl),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              SectionHeader(title: 'Charges'),
+              const SizedBox(height: Space.md),
               for (final line in _invoice.lines)
                 _MoneyRow(label: line.label, minor: line.amountMinor),
-              const Divider(height: Space.xl),
+              const _DashedDivider(),
               _MoneyRow(label: 'Subtotal', minor: _invoice.subtotalMinor),
               if (_invoice.discountMinor > 0)
                 _MoneyRow(label: 'Discount', minor: -_invoice.discountMinor),
               if (_invoice.taxMinor > 0)
                 _MoneyRow(label: 'Tax', minor: _invoice.taxMinor),
-              const Divider(height: Space.xl),
-              _MoneyRow(label: 'Total', minor: _invoice.totalMinor, bold: true),
-              _MoneyRow(label: 'Paid', minor: _invoice.paidMinor),
+              const _DashedDivider(),
               _MoneyRow(
-                label: 'Balance due',
+                label: 'total'.tr,
+                minor: _invoice.totalMinor,
+                bold: true,
+                big: true,
+              ),
+              _MoneyRow(label: 'paid'.tr, minor: _invoice.paidMinor),
+              _MoneyRow(
+                label: 'balance_due'.tr,
                 minor: _invoice.balanceMinor,
                 bold: true,
-                color: _invoice.balanceMinor <= 0
-                    ? ClinicColors.green
-                    : ClinicColors.red,
+                big: true,
+                color: paidOff ? ClinicColors.green : ClinicColors.red,
               ),
             ],
           ),
         ),
         const SizedBox(height: Space.xl),
         if (_invoice.balanceMinor > 0) ...[
-          const SectionHeader(title: 'Record payment'),
+          SectionHeader(
+            title: 'record_payment'.tr,
+            subtitle: 'Choose a method, enter the amount received',
+          ),
           const SizedBox(height: Space.md),
           LayoutBuilder(
             builder: (context, constraints) {
-              final tileWidth = (constraints.maxWidth - Space.md) / 2;
+              final tileWidth = largeText
+                  ? constraints.maxWidth
+                  : (constraints.maxWidth - Space.md) / 2;
               return Wrap(
                 spacing: Space.md,
                 runSpacing: Space.md,
@@ -328,6 +469,11 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
           TextField(
             controller: _amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: ClinicColors.ink,
+            ),
             decoration: InputDecoration(
               labelText: 'Amount (৳)',
               hintText: (_invoice.balanceMinor / 100).toStringAsFixed(2),
@@ -336,81 +482,195 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
           ),
           const SizedBox(height: Space.lg),
           PrimaryButton(
-            label: 'Record payment',
+            label: 'record_payment'.tr,
             icon: Icons.task_alt_rounded,
             onPressed: _pay,
           ),
           const SizedBox(height: Space.md),
         ],
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () =>
-                    Get.to<void>(() => ReceiptScreen(invoice: _invoice)),
-                icon: const Icon(Icons.receipt_long_rounded),
-                label: const Text('Receipt'),
-              ),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () async {
-                  final data = Get.find<ClinicData>();
-                  if (data.isLive && _invoice.refundState != 'requested') {
-                    try {
-                      await data.repositories.requestRefund(
-                        _invoice.id,
-                        amountMinor: _invoice.paidMinor,
-                        reason: 'Refund requested from app',
-                      );
-                      await data.refreshInvoices();
-                      if (mounted) {
-                        setState(() {
-                          _invoice =
-                              _invoice.copyWith(refundState: 'requested');
-                        });
-                      }
-                      showClinicSnack(
-                        'Refund requested. Approval is traceable.',
-                      );
-                    } on ApiException catch (e) {
-                      showClinicSnack(e.message);
-                    }
-                    return;
-                  }
-                  if (_invoice.refundState == 'requested') {
-                    setState(() {
-                      _invoice = _invoice.copyWith(refundState: 'approved');
-                    });
-                    showClinicSnack(
-                      'Refund approved with traceable entry (demo).',
-                    );
-                  } else {
-                    setState(() {
-                      _invoice = _invoice.copyWith(refundState: 'requested');
-                    });
-                    showClinicSnack('Refund requested (demo).');
-                  }
-                },
-                icon: const Icon(Icons.assignment_return_rounded),
-                label: Text(
-                  _invoice.refundState == 'requested'
-                      ? 'Approve refund'
-                      : _invoice.refundState == 'approved'
-                          ? 'Refund approved'
-                          : 'Request refund',
+        if (largeText) ...[
+          OutlinedButton.icon(
+            onPressed: () =>
+                Get.to<void>(() => ReceiptScreen(invoice: _invoice)),
+            icon: const Icon(Icons.receipt_long_rounded),
+            label: Text('receipt'.tr),
+          ),
+          const SizedBox(height: Space.md),
+          _refundButton(),
+        ] else
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      Get.to<void>(() => ReceiptScreen(invoice: _invoice)),
+                  icon: const Icon(Icons.receipt_long_rounded),
+                  label: Text(
+                    'receipt'.tr,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: Space.md),
+              Expanded(child: _refundButton()),
+            ],
+          ),
         const SizedBox(height: Space.lg),
         OutlinedButton(
           onPressed: () => Get.back<Invoice>(result: _invoice),
           child: const Text('Done'),
         ),
       ],
+    );
+  }
+
+  Widget _refundButton() {
+    return OutlinedButton.icon(
+      onPressed: () async {
+        final data = Get.find<ClinicData>();
+        if (data.isLive && _invoice.refundState != 'requested') {
+          try {
+            await data.repositories.requestRefund(
+              _invoice.id,
+              amountMinor: _invoice.paidMinor,
+              reason: 'Refund requested from app',
+            );
+            await data.refreshInvoices();
+            if (mounted) {
+              setState(() {
+                _invoice = _invoice.copyWith(refundState: 'requested');
+              });
+            }
+            showClinicSnack('Refund requested. Approval is traceable.');
+          } on ApiException catch (e) {
+            showClinicSnack(e.message);
+          }
+          return;
+        }
+        if (_invoice.refundState == 'requested') {
+          setState(() {
+            _invoice = _invoice.copyWith(refundState: 'approved');
+          });
+          showClinicSnack('Refund approved with traceable entry (demo).');
+        } else {
+          setState(() {
+            _invoice = _invoice.copyWith(refundState: 'requested');
+          });
+          showClinicSnack('Refund requested (demo).');
+        }
+      },
+      icon: const Icon(Icons.assignment_return_rounded),
+      label: Text(
+        _invoice.refundState == 'requested'
+            ? 'Approve refund'
+            : _invoice.refundState == 'approved'
+                ? 'Refund approved'
+                : 'Request refund',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+class _InvoiceHero extends StatelessWidget {
+  const _InvoiceHero({required this.invoice});
+
+  final Invoice invoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final paidOff = invoice.balanceMinor <= 0;
+    final fraction = invoice.totalMinor == 0
+        ? 0.0
+        : (invoice.paidMinor / invoice.totalMinor).clamp(0.0, 1.0);
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: ClinicColors.cardBorder),
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: ClinicColors.navy.withValues(alpha: 0.08),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(Space.xl),
+              child: Row(
+                children: [
+                  ProgressRing(
+                    fraction: fraction,
+                    center: '${(fraction * 100).round()}%',
+                    caption: 'paid',
+                    size: 92,
+                    color: paidOff ? ClinicColors.teal : ClinicColors.amber,
+                    trackColor: ClinicColors.tealSoft,
+                    centerColor: ClinicColors.ink,
+                    captionColor: ClinicColors.slate,
+                  ),
+                  const SizedBox(width: Space.xl),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          paidOff
+                              ? 'paid'.tr.toUpperCase()
+                              : 'balance_due'.tr.toUpperCase(),
+                          style: TextStyle(
+                            color: ClinicColors.slate,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            paidOff
+                                ? formatMoney(invoice.totalMinor)
+                                : formatMoney(invoice.balanceMinor),
+                            style: const TextStyle(
+                              color: ClinicColors.ink,
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.8,
+                              height: 1.05,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${'total'.tr} ${formatMoney(invoice.totalMinor)} · '
+                          '${'paid'.tr} ${formatMoney(invoice.paidMinor)}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: ClinicColors.slate,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -420,18 +680,21 @@ class _MoneyRow extends StatelessWidget {
     required this.label,
     required this.minor,
     this.bold = false,
+    this.big = false,
     this.color,
   });
 
   final String label;
   final int minor;
   final bool bold;
+  final bool big;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final style = TextStyle(
       fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+      fontSize: big ? 16.5 : 14.5,
       color: color ?? ClinicColors.ink,
     );
     return Padding(
@@ -446,8 +709,36 @@ class _MoneyRow extends StatelessWidget {
               style: style,
             ),
           ),
+          const SizedBox(width: Space.md),
           Text(formatMoney(minor), style: style),
         ],
+      ),
+    );
+  }
+}
+
+class _DashedDivider extends StatelessWidget {
+  const _DashedDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.md),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final count = (constraints.maxWidth / 10).floor();
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (var i = 0; i < count; i++)
+                Container(
+                  width: 5,
+                  height: 1.6,
+                  color: ClinicColors.cardBorder,
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -460,140 +751,257 @@ class ReceiptScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final paidOff = invoice.balanceMinor <= 0;
     return ClinicPage(
-      title: 'Receipt',
+      title: 'receipt_title'.tr,
       subtitle: invoice.number,
       children: [
+        // Thermal receipt: white paper, dashed rules, zigzag tear edge.
         Container(
-          padding: const EdgeInsets.all(Space.xl),
           decoration: BoxDecoration(
-            color: Colors.white,
+            boxShadow: softShadow(0.14),
             borderRadius: BorderRadius.circular(Radii.card),
-            border: Border.all(color: ClinicColors.cardBorder),
-            boxShadow: softShadow(),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Center(child: BrandMark(size: 48, onDark: false)),
-              const SizedBox(height: Space.md),
-              const Text(
-                'Demo Care Clinic',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: ClinicColors.navy,
-                ),
+          child: ClipPath(
+            clipper: const _ReceiptClipper(),
+            child: Container(
+              color: Colors.white,
+              padding: const EdgeInsets.fromLTRB(
+                Space.xl,
+                Space.xl,
+                Space.xl,
+                Space.xxl + Space.md,
               ),
-              Text(
-                'Receipt ${invoice.number}',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: Space.lg),
-              const Divider(),
-              const SizedBox(height: Space.md),
-              Text(
-                invoice.patientName,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: Space.md),
-              for (final line in invoice.lines)
-                _MoneyRow(label: line.label, minor: line.amountMinor),
-              const Divider(height: Space.xl),
-              _MoneyRow(label: 'Total', minor: invoice.totalMinor, bold: true),
-              _MoneyRow(label: 'Paid', minor: invoice.paidMinor),
-              _MoneyRow(
-                label: 'Balance',
-                minor: invoice.balanceMinor,
-                bold: true,
-              ),
-              const SizedBox(height: Space.xl),
-              if (invoice.balanceMinor <= 0)
-                Center(
-                  child: Transform.rotate(
-                    angle: -0.08,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 8,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Center(child: BrandMark(size: 52, onDark: false)),
+                  const SizedBox(height: Space.md),
+                  const Text(
+                    'Demo Care Clinic',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: ClinicColors.navy,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  Text(
+                    'Receipt ${invoice.number}',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const _DashedDivider(),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.person_rounded,
+                        size: 18,
+                        color: ClinicColors.tealDark,
                       ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: ClinicColors.green,
-                          width: 2.4,
+                      const SizedBox(width: Space.sm),
+                      Expanded(
+                        child: Text(
+                          invoice.patientName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: ClinicColors.ink,
+                          ),
                         ),
                       ),
-                      child: const Text(
-                        'PAID',
-                        style: TextStyle(
-                          color: ClinicColors.green,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 3,
+                    ],
+                  ),
+                  const SizedBox(height: Space.md),
+                  for (final line in invoice.lines)
+                    _MoneyRow(label: line.label, minor: line.amountMinor),
+                  const _DashedDivider(),
+                  _MoneyRow(
+                    label: 'total'.tr,
+                    minor: invoice.totalMinor,
+                    bold: true,
+                    big: true,
+                  ),
+                  _MoneyRow(label: 'paid'.tr, minor: invoice.paidMinor),
+                  _MoneyRow(
+                    label: 'balance_due'.tr,
+                    minor: invoice.balanceMinor,
+                    bold: true,
+                    big: true,
+                    color: paidOff ? ClinicColors.green : ClinicColors.red,
+                  ),
+                  const SizedBox(height: Space.xl),
+                  Center(
+                    child: Transform.rotate(
+                      angle: -0.08,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: paidOff
+                                ? ClinicColors.green
+                                : ClinicColors.amber,
+                            width: 2.6,
+                          ),
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: (paidOff
+                                      ? ClinicColors.green
+                                      : ClinicColors.amber)
+                                  .withValues(alpha: 0.55),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                paidOff
+                                    ? Icons.task_alt_rounded
+                                    : Icons.schedule_rounded,
+                                size: 20,
+                                color: paidOff
+                                    ? ClinicColors.green
+                                    : ClinicColors.amber,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  paidOff ? 'PAID' : 'BALANCE DUE',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: paidOff
+                                        ? ClinicColors.green
+                                        : ClinicColors.amber,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 3,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              const SizedBox(height: Space.lg),
-              const Text(
-                'Thank you. Please keep this receipt.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: ClinicColors.slate),
+                  const SizedBox(height: Space.lg),
+                  const Text(
+                    'Thank you. Please keep this receipt.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: ClinicColors.slate),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
         const SizedBox(height: Space.lg),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () =>
-                    showClinicSnack('Receipt data is ready to print/share.'),
-                icon: const Icon(Icons.print_rounded),
-                label: const Text('Print'),
+        if (largeText) ...[
+          OutlinedButton.icon(
+            onPressed: () =>
+                showClinicSnack('Receipt data is ready to print/share.'),
+            icon: const Icon(Icons.print_rounded),
+            label: Text('print'.tr),
+          ),
+          const SizedBox(height: Space.md),
+          OutlinedButton.icon(
+            onPressed: () => showClinicSnack('Receipt ready to share.'),
+            icon: const Icon(Icons.share_rounded),
+            label: Text('share'.tr),
+          ),
+        ] else
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      showClinicSnack('Receipt data is ready to print/share.'),
+                  icon: const Icon(Icons.print_rounded),
+                  label: Text('print'.tr),
+                ),
               ),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => showClinicSnack('Receipt ready to share.'),
-                icon: const Icon(Icons.share_rounded),
-                label: const Text('Share'),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => showClinicSnack('Receipt ready to share.'),
+                  icon: const Icon(Icons.share_rounded),
+                  label: Text('share'.tr),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
       ],
     );
   }
 }
 
+/// Zigzag tear-off bottom edge for the thermal receipt.
+class _ReceiptClipper extends CustomClipper<Path> {
+  const _ReceiptClipper();
+
+  @override
+  Path getClip(Size size) {
+    const tooth = 14.0;
+    const depth = 9.0;
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height - depth);
+    var x = size.width;
+    var up = true;
+    while (x > 0) {
+      x = (x - tooth).clamp(0, size.width);
+      path.lineTo(x, up ? size.height : size.height - depth);
+      up = !up;
+    }
+    path.close();
+    return path;
+  }
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
+
 class _MoneyHero extends StatelessWidget {
-  const _MoneyHero({required this.revenue, required this.outstanding});
+  const _MoneyHero({
+    required this.revenue,
+    required this.outstanding,
+    required this.invoiceCount,
+  });
 
   final int revenue;
   final int outstanding;
+  final int invoiceCount;
 
   @override
   Widget build(BuildContext context) {
     final total = revenue + outstanding;
     final fraction = total == 0 ? 0.0 : revenue / total;
     return Container(
-      padding: const EdgeInsets.all(Space.xl),
       decoration: BoxDecoration(
-        gradient: heroGradient,
+        color: Colors.white,
+        border: Border.all(color: ClinicColors.cardBorder),
         borderRadius: BorderRadius.circular(28),
         boxShadow: [
           BoxShadow(
-            color: ClinicColors.navy.withValues(alpha: 0.26),
-            blurRadius: 26,
+            color: ClinicColors.navy.withValues(alpha: 0.08),
+            blurRadius: 28,
             offset: const Offset(0, 14),
           ),
         ],
@@ -602,59 +1010,136 @@ class _MoneyHero extends StatelessWidget {
         borderRadius: BorderRadius.circular(28),
         child: Stack(
           children: [
-            const Positioned.fill(child: PulseMotif(opacity: 0.7)),
-            Row(
-              children: [
-                ProgressRing(
-                  fraction: fraction,
-                  center: '${(fraction * 100).round()}%',
-                  caption: 'collected',
-                  size: 92,
-                ),
-                const SizedBox(width: Space.xl),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            Padding(
+              padding: const EdgeInsets.all(Space.xl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        'Collected',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.8),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      ProgressRing(
+                        fraction: fraction,
+                        center: '${(fraction * 100).round()}%',
+                        caption: 'collected',
+                        size: 96,
+                        color: ClinicColors.teal,
+                        trackColor: ClinicColors.tealSoft,
+                        centerColor: ClinicColors.ink,
+                        captionColor: ClinicColors.slate,
                       ),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          formatMoney(revenue),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.6,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Outstanding ${formatMoney(outstanding)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.82),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                      const SizedBox(width: Space.xl),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'collected'.tr.toUpperCase(),
+                              style: TextStyle(
+                                color: ClinicColors.slate,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                formatMoney(revenue),
+                                style: const TextStyle(
+                                  color: ClinicColors.ink,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.8,
+                                  height: 1.05,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${'outstanding'.tr} ${formatMoney(outstanding)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: ClinicColors.slate,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: Space.lg),
+                  Wrap(
+                    spacing: Space.sm,
+                    runSpacing: Space.sm,
+                    children: [
+                      _HeroPill(
+                        icon: Icons.receipt_long_rounded,
+                        label: '$invoiceCount invoices',
+                      ),
+                      _HeroPill(
+                        icon: Icons.verified_rounded,
+                        label: 'Traceable payments',
+                        amber: true,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _HeroPill extends StatelessWidget {
+  const _HeroPill({
+    required this.icon,
+    required this.label,
+    this.amber = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool amber;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: ClinicColors.tealSoft.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(Radii.pill),
+        border: Border.all(color: ClinicColors.cardBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 14,
+            color: amber ? ClinicColors.amber : ClinicColors.tealDark,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: ClinicColors.ink,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -679,21 +1164,41 @@ class _BalanceBar extends StatelessWidget {
             borderRadius: BorderRadius.circular(Radii.pill),
             child: LinearProgressIndicator(
               value: fraction,
-              minHeight: 9,
+              minHeight: 10,
               backgroundColor: ClinicColors.surface,
               valueColor: AlwaysStoppedAnimation(
                 fraction >= 1 ? ClinicColors.green : ClinicColors.teal,
               ),
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            '${(fraction * 100).round()}% paid',
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: ClinicColors.slate,
-            ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text(
+                '${(fraction * 100).round()}% paid',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: fraction >= 1
+                      ? ClinicColors.green
+                      : ClinicColors.tealDark,
+                ),
+              ),
+              const SizedBox(width: Space.sm),
+              Expanded(
+                child: Text(
+                  '${formatMoney(invoice.paidMinor)} of ${formatMoney(invoice.totalMinor)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: ClinicColors.slate,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -727,8 +1232,11 @@ class _MethodTile extends StatelessWidget {
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            height: 64,
-            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+            constraints: const BoxConstraints(minHeight: 68),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.lg,
+              vertical: Space.md,
+            ),
             decoration: BoxDecoration(
               gradient: selected ? heroGradient : null,
               color: selected ? null : Colors.white,
@@ -740,10 +1248,20 @@ class _MethodTile extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(
-                  icon,
-                  size: 22,
-                  color: selected ? ClinicColors.mint : ClinicColors.tealDark,
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : ClinicColors.tealSoft,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 21,
+                    color: selected ? ClinicColors.mint : ClinicColors.tealDark,
+                  ),
                 ),
                 const SizedBox(width: Space.md),
                 Expanded(
@@ -754,6 +1272,7 @@ class _MethodTile extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 13.5,
+                      height: 1.25,
                       color: selected ? Colors.white : ClinicColors.ink,
                     ),
                   ),
@@ -761,7 +1280,7 @@ class _MethodTile extends StatelessWidget {
                 if (selected)
                   const Icon(
                     Icons.check_circle_rounded,
-                    size: 18,
+                    size: 19,
                     color: Colors.white,
                   ),
               ],
