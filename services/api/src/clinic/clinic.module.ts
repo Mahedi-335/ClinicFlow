@@ -3,7 +3,13 @@ import type { Pool } from "pg";
 import { AuthModule } from "../auth/auth.module";
 import { DATABASE_POOL } from "../db/database.module";
 import { pgPoolAdapter } from "../auth/pg-store";
+import { AuthService } from "../auth/auth.service";
+import { AppointmentsController } from "./appointments.controller";
 import { ClinicError, ClinicService } from "./clinic.service";
+import { QUEUE_EVENTS, QueueEvents } from "./queue-events";
+import { QueueGateway } from "./queue.gateway";
+import { QueuesController } from "./queues.controller";
+import { SchedulingService } from "./scheduling.service";
 import { MemoryClinicStore } from "./memory-store";
 import { PatientsController, PatientDocumentsController } from "./patients.controller";
 import { PgClinicStore } from "./pg-store";
@@ -38,7 +44,13 @@ function unavailableStore(): ClinicStore {
 
 @Module({
   imports: [AuthModule],
-  controllers: [PatientsController, PatientDocumentsController, PractitionersController],
+  controllers: [
+    PatientsController,
+    PatientDocumentsController,
+    PractitionersController,
+    AppointmentsController,
+    QueuesController,
+  ],
   providers: [
     {
       provide: CLINIC_STORE,
@@ -53,6 +65,18 @@ function unavailableStore(): ClinicStore {
       provide: DOCUMENT_STORAGE,
       useFactory: (): DocumentStorage => documentStorageFromEnv(),
     },
+    { provide: QUEUE_EVENTS, useFactory: (): QueueEvents => new QueueEvents() },
+    {
+      provide: SchedulingService,
+      useFactory: (store: ClinicStore, events: QueueEvents) => new SchedulingService(store, events),
+      inject: [CLINIC_STORE, QUEUE_EVENTS],
+    },
+    {
+      provide: QueueGateway,
+      useFactory: (auth: AuthService, store: ClinicStore, events: QueueEvents) =>
+        new QueueGateway(auth, store, events),
+      inject: [AuthService, CLINIC_STORE, QUEUE_EVENTS],
+    },
     {
       provide: ClinicService,
       useFactory: (store: ClinicStore, storage: DocumentStorage) =>
@@ -62,3 +86,4 @@ function unavailableStore(): ClinicStore {
   ],
 })
 export class ClinicModule {}
+export { QueueGateway };

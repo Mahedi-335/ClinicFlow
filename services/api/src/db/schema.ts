@@ -128,6 +128,8 @@ export const notificationStatusEnum = pgEnum("notification_status", [
   "sent",
   "failed",
   "read",
+  "scheduled",
+  "cancelled",
 ]);
 
 /* ------------------------------------------------------------------ */
@@ -601,6 +603,11 @@ export const appointments = pgTable(
     startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
     reason: text("reason"),
+    reasonCategory: text("reason_category").notNull().default("consultation"),
+    /** Restricted clinical detail: only encounters.read receives it. */
+    reasonDetail: text("reason_detail"),
+    priority: integer("priority").notNull().default(0),
+    idempotencyKey: text("idempotency_key"),
     source: text("source").notNull().default("reception"),
     createdByUserId: uuid("created_by_user_id"),
     version: version(),
@@ -650,6 +657,7 @@ export const appointmentStatusHistory = pgTable(
     toStatus: appointmentStatusEnum("to_status").notNull(),
     changedByUserId: uuid("changed_by_user_id"),
     note: text("note"),
+    metadata: jsonb("metadata"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -670,6 +678,7 @@ export const queues = pgTable(
     facilityId: facilityId(),
     practitionerId: uuid("practitioner_id"),
     departmentId: uuid("department_id"),
+    roomId: uuid("room_id"),
     serviceDate: date("service_date").notNull(),
     status: queueStatusEnum("status").notNull().default("open"),
     createdAt: createdAt(),
@@ -711,6 +720,9 @@ export const queueEntries = pgTable(
     priority: integer("priority").notNull().default(0),
     checkedInAt: timestamp("checked_in_at", { withTimezone: true }).notNull().defaultNow(),
     calledAt: timestamp("called_at", { withTimezone: true }),
+    recallCount: integer("recall_count").notNull().default(0),
+    servingAt: timestamp("serving_at", { withTimezone: true }),
+    skippedAt: timestamp("skipped_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     version: version(),
     createdAt: createdAt(),
@@ -1299,6 +1311,8 @@ export const notifications = pgTable(
     title: text("title").notNull(),
     body: text("body").notNull(),
     payload: jsonb("payload").notNull().default({}),
+    appointmentId: uuid("appointment_id"),
+    dedupeKey: text("dedupe_key"),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -1404,6 +1418,7 @@ export const TENANT_TABLES = [
   "practitioner_exceptions",
   "practitioner_capacity_rules",
   "organization_modules",
+  "queue_token_sequences",
 ] as const;
 
 /** Global catalogs with no organization_id; protected by grants. */
@@ -1638,6 +1653,28 @@ export const practitionerCapacityRules = pgTable(
       columns: [t.organizationId, t.facilityId],
       foreignColumns: [facilities.organizationId, facilities.id],
       name: "practitioner_capacity_rules_facility_fk",
+    }),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Phase 5: atomic queue token sequences (migration 0005)              */
+/* ------------------------------------------------------------------ */
+
+export const queueTokenSequences = pgTable(
+  "queue_token_sequences",
+  {
+    organizationId: organizationId(),
+    queueId: uuid("queue_id").notNull(),
+    nextValue: bigint("next_value", { mode: "number" }).notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.organizationId, t.queueId],
+      foreignColumns: [queues.organizationId, queues.id],
+      name: "queue_token_sequences_queue_fk",
     }),
   ],
 );

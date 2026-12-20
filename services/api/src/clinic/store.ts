@@ -173,6 +173,109 @@ export interface CapacityRuleRecord {
   effectiveTo: string | null;
 }
 
+/* Phase 5: appointments, queue, reminders -------------------------- */
+
+export type AppointmentStatus =
+  "requested" | "confirmed" | "checked_in" | "in_progress" | "completed" | "cancelled" | "no_show";
+
+export type QueueEntryStatus =
+  "waiting" | "called" | "serving" | "skipped" | "completed" | "cancelled";
+
+export interface AppointmentRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  patientId: string;
+  practitionerId: string;
+  departmentId: string | null;
+  roomId: string | null;
+  status: AppointmentStatus;
+  startsAt: Date;
+  endsAt: Date;
+  reasonCategory: string;
+  /** Restricted: only serialized for encounters.read principals. */
+  reasonDetail: string | null;
+  source: string;
+  priority: number;
+  idempotencyKey: string | null;
+  createdByUserId: string | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AppointmentHistoryRecord {
+  id: string;
+  organizationId: string;
+  appointmentId: string;
+  fromStatus: AppointmentStatus | null;
+  toStatus: AppointmentStatus;
+  changedByUserId: string | null;
+  note: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: Date;
+}
+
+export interface QueueRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  practitionerId: string | null;
+  departmentId: string | null;
+  roomId: string | null;
+  serviceDate: string;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface QueueEntryRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  queueId: string;
+  patientId: string;
+  appointmentId: string | null;
+  tokenNumber: number;
+  serviceDate: string;
+  status: QueueEntryStatus;
+  priority: number;
+  checkedInAt: Date;
+  calledAt: Date | null;
+  recallCount: number;
+  servingAt: Date | null;
+  skippedAt: Date | null;
+  completedAt: Date | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ReminderRecord {
+  id: string;
+  organizationId: string;
+  facilityId: string | null;
+  patientId: string | null;
+  appointmentId: string | null;
+  channel: string;
+  status: string;
+  templateCode: string;
+  title: string;
+  body: string;
+  scheduledAt: Date | null;
+  dedupeKey: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface RoomRef {
+  id: string;
+  organizationId: string;
+  facilityId: string;
+  departmentId: string | null;
+  name: string;
+}
+
 export interface FacilityRef {
   id: string;
   organizationId: string;
@@ -346,6 +449,75 @@ export interface ClinicStore {
 
   /** Booked (not cancelled/no-show) appointments for capacity math.
    *  Date/times are facility-local wall time. */
+  findRoom(organizationId: string, roomId: string): Promise<RoomRef | null>;
+
+  /* Appointments */
+  /** Insert; overlap/idempotency conflicts throw ClinicStoreConflict. */
+  createAppointment(appointment: AppointmentRecord): Promise<void>;
+  findAppointment(organizationId: string, appointmentId: string): Promise<AppointmentRecord | null>;
+  findAppointmentByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<AppointmentRecord | null>;
+  listAppointments(input: {
+    organizationId: string;
+    facilityId?: string;
+    practitionerId?: string;
+    patientId?: string;
+    status?: string;
+    fromUtc?: Date;
+    toUtc?: Date;
+  }): Promise<AppointmentRecord[]>;
+  /** Patch + version bump; overlap conflicts throw ClinicStoreConflict. */
+  updateAppointment(
+    organizationId: string,
+    appointmentId: string,
+    patch: Partial<AppointmentRecord>,
+  ): Promise<AppointmentRecord | null>;
+  createAppointmentHistory(entry: AppointmentHistoryRecord): Promise<void>;
+  listAppointmentHistory(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<AppointmentHistoryRecord[]>;
+  countPatientNoShows(organizationId: string, patientId: string): Promise<number>;
+
+  /* Queue */
+  findQueue(input: {
+    organizationId: string;
+    facilityId: string;
+    practitionerId: string;
+    serviceDate: string;
+  }): Promise<QueueRecord | null>;
+  findQueueById(organizationId: string, queueId: string): Promise<QueueRecord | null>;
+  createQueue(queue: QueueRecord): Promise<void>;
+  listQueues(input: {
+    organizationId: string;
+    facilityId: string;
+    practitionerId?: string;
+    serviceDate: string;
+  }): Promise<QueueRecord[]>;
+  /** Atomically allocate the next token number for a queue. */
+  allocateTokenNumber(organizationId: string, queueId: string): Promise<number>;
+  createQueueEntry(entry: QueueEntryRecord): Promise<void>;
+  findQueueEntry(organizationId: string, entryId: string): Promise<QueueEntryRecord | null>;
+  findActiveEntryForAppointment(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<QueueEntryRecord | null>;
+  listQueueEntries(organizationId: string, queueId: string): Promise<QueueEntryRecord[]>;
+  updateQueueEntry(
+    organizationId: string,
+    entryId: string,
+    patch: Partial<QueueEntryRecord>,
+  ): Promise<QueueEntryRecord | null>;
+
+  /* Reminders (scheduled notification rows; sending is Phase 7) */
+  /** Insert unless dedupeKey already exists; returns true if created. */
+  createReminder(reminder: ReminderRecord): Promise<boolean>;
+  listReminders(organizationId: string, appointmentId: string): Promise<ReminderRecord[]>;
+  /** Cancel still-scheduled reminders; returns how many. */
+  cancelScheduledReminders(organizationId: string, appointmentId: string): Promise<number>;
+
   countBookedAppointments(input: {
     organizationId: string;
     practitionerId: string;

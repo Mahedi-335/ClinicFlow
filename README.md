@@ -112,6 +112,19 @@ credentials, facility/department/room assignment, weekly availability,
 leave/holiday/exceptions, capacity rules, and an availability-slots
 query for Phase 5 appointments. Details: `docs/patients-practitioners.md`.
 
+## Appointments and live queue
+
+Phase 5 API: available slots in facility-local time converted to
+UTC, booking with conflict/capacity/leave rejection and audited
+overrides, idempotent creation for unstable networks, walk-ins
+with immediate check-in, reschedule/cancel with history, atomic
+queue tokens, call-next/recall/skip/serving/complete,
+privacy-safe waiting-room display (tokens only, never patient
+identity), WebSocket queue synchronisation with staff/display
+audiences, no-show tracking/report, and scheduled appointment
+reminders (sending arrives with Phase 7 adapters). Details:
+`docs/appointments-queue.md`.
+
 ## Checks
 
 ```bash

@@ -2,3 +2,4 @@ export * from "./permissions";
 export * from "./types";
 export * from "./auth";
 export * from "./clinic";
+export * from "./scheduling";

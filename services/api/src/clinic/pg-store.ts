@@ -18,6 +18,14 @@ import {
   type PatientIdentifierRecord,
   type PatientRecord,
   type PractitionerRecord,
+  type AppointmentHistoryRecord,
+  type AppointmentRecord,
+  type AppointmentStatus,
+  type QueueEntryRecord,
+  type QueueEntryStatus,
+  type QueueRecord,
+  type ReminderRecord,
+  type RoomRef,
 } from "./store";
 
 type Row = Record<string, unknown>;
@@ -76,6 +84,99 @@ function mapPractitioner(row: Row): PractitionerRecord {
     createdAt: new Date(row["created_at"] as string),
     updatedAt: new Date(row["updated_at"] as string),
   };
+}
+
+function mapAppointment(row: Row): AppointmentRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: str(row, "facility_id"),
+    patientId: str(row, "patient_id"),
+    practitionerId: str(row, "practitioner_id"),
+    departmentId: strOrNull(row, "department_id"),
+    roomId: strOrNull(row, "room_id"),
+    status: str(row, "status") as AppointmentStatus,
+    startsAt: new Date(row["starts_at"] as string),
+    endsAt: new Date(row["ends_at"] as string),
+    reasonCategory: str(row, "reason_category"),
+    reasonDetail: strOrNull(row, "reason_detail"),
+    source: str(row, "source"),
+    priority: Number(row["priority"] ?? 0),
+    idempotencyKey: strOrNull(row, "idempotency_key"),
+    createdByUserId: strOrNull(row, "created_by_user_id"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapQueue(row: Row): QueueRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: str(row, "facility_id"),
+    practitionerId: strOrNull(row, "practitioner_id"),
+    departmentId: strOrNull(row, "department_id"),
+    roomId: strOrNull(row, "room_id"),
+    serviceDate: dateStr(row, "service_date") ?? "",
+    status: str(row, "status"),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapQueueEntry(row: Row): QueueEntryRecord {
+  const ts = (key: string): Date | null =>
+    row[key] === null || row[key] === undefined ? null : new Date(row[key] as string);
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: str(row, "facility_id"),
+    queueId: str(row, "queue_id"),
+    patientId: str(row, "patient_id"),
+    appointmentId: strOrNull(row, "appointment_id"),
+    tokenNumber: Number(row["token_number"]),
+    serviceDate: dateStr(row, "service_date") ?? "",
+    status: str(row, "status") as QueueEntryStatus,
+    priority: Number(row["priority"] ?? 0),
+    checkedInAt: new Date(row["checked_in_at"] as string),
+    calledAt: ts("called_at"),
+    recallCount: Number(row["recall_count"] ?? 0),
+    servingAt: ts("serving_at"),
+    skippedAt: ts("skipped_at"),
+    completedAt: ts("completed_at"),
+    version: Number(row["version"]),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function mapReminder(row: Row): ReminderRecord {
+  return {
+    id: str(row, "id"),
+    organizationId: str(row, "organization_id"),
+    facilityId: strOrNull(row, "facility_id"),
+    patientId: strOrNull(row, "recipient_patient_id"),
+    appointmentId: strOrNull(row, "appointment_id"),
+    channel: str(row, "channel"),
+    status: str(row, "status"),
+    templateCode: str(row, "template_code"),
+    title: str(row, "title"),
+    body: str(row, "body"),
+    scheduledAt:
+      row["scheduled_at"] === null || row["scheduled_at"] === undefined
+        ? null
+        : new Date(row["scheduled_at"] as string),
+    dedupeKey: strOrNull(row, "dedupe_key"),
+    createdAt: new Date(row["created_at"] as string),
+    updatedAt: new Date(row["updated_at"] as string),
+  };
+}
+
+function isExclusionViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" && error !== null && (error as { code?: string }).code === "23P01"
+  );
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -1181,6 +1282,444 @@ export class PgClinicStore implements ClinicStore {
       [organizationId, practitionerId],
     );
     return rows.map((row) => this.mapCapacityRule(row));
+  }
+
+  async findRoom(organizationId: string, roomId: string): Promise<RoomRef | null> {
+    const row = await this.one(
+      `SELECT id, organization_id, facility_id, department_id, name FROM rooms
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [organizationId, roomId],
+    );
+    return row
+      ? {
+          id: str(row, "id"),
+          organizationId: str(row, "organization_id"),
+          facilityId: str(row, "facility_id"),
+          departmentId: strOrNull(row, "department_id"),
+          name: str(row, "name"),
+        }
+      : null;
+  }
+
+  async createAppointment(appointment: AppointmentRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO appointments
+           (id, organization_id, facility_id, patient_id, practitioner_id,
+            department_id, room_id, status, starts_at, ends_at,
+            reason_category, reason_detail, source, priority,
+            idempotency_key, created_by_user_id, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        [
+          appointment.id,
+          appointment.organizationId,
+          appointment.facilityId,
+          appointment.patientId,
+          appointment.practitionerId,
+          appointment.departmentId,
+          appointment.roomId,
+          appointment.status,
+          appointment.startsAt.toISOString(),
+          appointment.endsAt.toISOString(),
+          appointment.reasonCategory,
+          appointment.reasonDetail,
+          appointment.source,
+          appointment.priority,
+          appointment.idempotencyKey,
+          appointment.createdByUserId,
+          appointment.version,
+        ],
+      );
+    } catch (error) {
+      if (isExclusionViolation(error)) {
+        throw new ClinicStoreConflict("practitioner already has an appointment in this time");
+      }
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("idempotency key already used");
+      }
+      throw error;
+    }
+  }
+
+  async findAppointment(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<AppointmentRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM appointments
+       WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [organizationId, appointmentId],
+    );
+    return row ? mapAppointment(row) : null;
+  }
+
+  async findAppointmentByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<AppointmentRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM appointments
+       WHERE organization_id = $1 AND idempotency_key = $2 AND deleted_at IS NULL`,
+      [organizationId, idempotencyKey],
+    );
+    return row ? mapAppointment(row) : null;
+  }
+
+  async listAppointments(input: {
+    organizationId: string;
+    facilityId?: string;
+    practitionerId?: string;
+    patientId?: string;
+    status?: string;
+    fromUtc?: Date;
+    toUtc?: Date;
+  }): Promise<AppointmentRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM appointments
+       WHERE organization_id = $1 AND deleted_at IS NULL
+         AND ($2::uuid IS NULL OR facility_id = $2)
+         AND ($3::uuid IS NULL OR practitioner_id = $3)
+         AND ($4::uuid IS NULL OR patient_id = $4)
+         AND ($5::text IS NULL OR status::text = $5)
+         AND ($6::timestamptz IS NULL OR ends_at > $6)
+         AND ($7::timestamptz IS NULL OR starts_at < $7)
+       ORDER BY starts_at
+       LIMIT 1000`,
+      [
+        input.organizationId,
+        input.facilityId ?? null,
+        input.practitionerId ?? null,
+        input.patientId ?? null,
+        input.status ?? null,
+        input.fromUtc?.toISOString() ?? null,
+        input.toUtc?.toISOString() ?? null,
+      ],
+    );
+    return rows.map(mapAppointment);
+  }
+
+  async updateAppointment(
+    organizationId: string,
+    appointmentId: string,
+    patch: Partial<AppointmentRecord>,
+  ): Promise<AppointmentRecord | null> {
+    try {
+      const row = await this.one(
+        `UPDATE appointments SET
+           status = COALESCE($3, status),
+           starts_at = COALESCE($4, starts_at),
+           ends_at = COALESCE($5, ends_at),
+           department_id = CASE WHEN $6 THEN $7 ELSE department_id END,
+           room_id = CASE WHEN $8 THEN $9 ELSE room_id END,
+           priority = COALESCE($10, priority),
+           version = version + 1,
+           updated_at = now()
+         WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
+         RETURNING *`,
+        [
+          organizationId,
+          appointmentId,
+          patch.status ?? null,
+          patch.startsAt?.toISOString() ?? null,
+          patch.endsAt?.toISOString() ?? null,
+          "departmentId" in patch,
+          patch.departmentId ?? null,
+          "roomId" in patch,
+          patch.roomId ?? null,
+          patch.priority ?? null,
+        ],
+      );
+      return row ? mapAppointment(row) : null;
+    } catch (error) {
+      if (isExclusionViolation(error)) {
+        throw new ClinicStoreConflict("practitioner already has an appointment in this time");
+      }
+      throw error;
+    }
+  }
+
+  async createAppointmentHistory(entry: AppointmentHistoryRecord): Promise<void> {
+    await this.db.query(
+      `INSERT INTO appointment_status_history
+         (id, organization_id, appointment_id, from_status, to_status,
+          changed_by_user_id, note, metadata)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        entry.id,
+        entry.organizationId,
+        entry.appointmentId,
+        entry.fromStatus,
+        entry.toStatus,
+        entry.changedByUserId,
+        entry.note,
+        entry.metadata ? JSON.stringify(entry.metadata) : null,
+      ],
+    );
+  }
+
+  async listAppointmentHistory(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<AppointmentHistoryRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM appointment_status_history
+       WHERE organization_id = $1 AND appointment_id = $2
+       ORDER BY created_at, id`,
+      [organizationId, appointmentId],
+    );
+    return rows.map((row) => ({
+      id: str(row, "id"),
+      organizationId: str(row, "organization_id"),
+      appointmentId: str(row, "appointment_id"),
+      fromStatus: strOrNull(row, "from_status") as AppointmentStatus | null,
+      toStatus: str(row, "to_status") as AppointmentStatus,
+      changedByUserId: strOrNull(row, "changed_by_user_id"),
+      note: strOrNull(row, "note"),
+      metadata:
+        row["metadata"] === null || row["metadata"] === undefined
+          ? null
+          : typeof row["metadata"] === "string"
+            ? (JSON.parse(row["metadata"]) as Record<string, unknown>)
+            : (row["metadata"] as Record<string, unknown>),
+      createdAt: new Date(row["created_at"] as string),
+    }));
+  }
+
+  async countPatientNoShows(organizationId: string, patientId: string): Promise<number> {
+    const row = await this.one(
+      `SELECT count(*)::int AS total FROM appointments
+       WHERE organization_id = $1 AND patient_id = $2
+         AND status = 'no_show' AND deleted_at IS NULL`,
+      [organizationId, patientId],
+    );
+    return Number(row?.["total"] ?? 0);
+  }
+
+  async findQueue(input: {
+    organizationId: string;
+    facilityId: string;
+    practitionerId: string;
+    serviceDate: string;
+  }): Promise<QueueRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM queues
+       WHERE organization_id = $1 AND facility_id = $2
+         AND practitioner_id = $3 AND service_date = $4::date`,
+      [input.organizationId, input.facilityId, input.practitionerId, input.serviceDate],
+    );
+    return row ? mapQueue(row) : null;
+  }
+
+  async findQueueById(organizationId: string, queueId: string): Promise<QueueRecord | null> {
+    const row = await this.one("SELECT * FROM queues WHERE organization_id = $1 AND id = $2", [
+      organizationId,
+      queueId,
+    ]);
+    return row ? mapQueue(row) : null;
+  }
+
+  async createQueue(queue: QueueRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO queues
+           (id, organization_id, facility_id, practitioner_id, department_id,
+            room_id, service_date, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          queue.id,
+          queue.organizationId,
+          queue.facilityId,
+          queue.practitionerId,
+          queue.departmentId,
+          queue.roomId,
+          queue.serviceDate,
+          queue.status,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("queue already exists for this practitioner and day");
+      }
+      throw error;
+    }
+  }
+
+  async listQueues(input: {
+    organizationId: string;
+    facilityId: string;
+    practitionerId?: string;
+    serviceDate: string;
+  }): Promise<QueueRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM queues
+       WHERE organization_id = $1 AND facility_id = $2 AND service_date = $3::date
+         AND ($4::uuid IS NULL OR practitioner_id = $4)
+       ORDER BY created_at`,
+      [input.organizationId, input.facilityId, input.serviceDate, input.practitionerId ?? null],
+    );
+    return rows.map(mapQueue);
+  }
+
+  async allocateTokenNumber(organizationId: string, queueId: string): Promise<number> {
+    const row = await this.one(
+      `INSERT INTO queue_token_sequences (organization_id, queue_id, next_value)
+       VALUES ($1, $2, 2)
+       ON CONFLICT (organization_id, queue_id) DO UPDATE
+         SET next_value = queue_token_sequences.next_value + 1,
+             updated_at = now()
+       RETURNING next_value - 1 AS allocated`,
+      [organizationId, queueId],
+    );
+    return Number(row?.["allocated"]);
+  }
+
+  async createQueueEntry(entry: QueueEntryRecord): Promise<void> {
+    try {
+      await this.db.query(
+        `INSERT INTO queue_entries
+           (id, organization_id, facility_id, queue_id, patient_id, appointment_id,
+            token_number, service_date, status, priority, checked_in_at, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [
+          entry.id,
+          entry.organizationId,
+          entry.facilityId,
+          entry.queueId,
+          entry.patientId,
+          entry.appointmentId,
+          entry.tokenNumber,
+          entry.serviceDate,
+          entry.status,
+          entry.priority,
+          entry.checkedInAt.toISOString(),
+          entry.version,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict(
+          "token number already used or appointment already checked in",
+        );
+      }
+      throw error;
+    }
+  }
+
+  async findQueueEntry(organizationId: string, entryId: string): Promise<QueueEntryRecord | null> {
+    const row = await this.one(
+      "SELECT * FROM queue_entries WHERE organization_id = $1 AND id = $2",
+      [organizationId, entryId],
+    );
+    return row ? mapQueueEntry(row) : null;
+  }
+
+  async findActiveEntryForAppointment(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<QueueEntryRecord | null> {
+    const row = await this.one(
+      `SELECT * FROM queue_entries
+       WHERE organization_id = $1 AND appointment_id = $2
+         AND status IN ('waiting', 'called', 'serving', 'skipped')`,
+      [organizationId, appointmentId],
+    );
+    return row ? mapQueueEntry(row) : null;
+  }
+
+  async listQueueEntries(organizationId: string, queueId: string): Promise<QueueEntryRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM queue_entries
+       WHERE organization_id = $1 AND queue_id = $2
+       ORDER BY token_number`,
+      [organizationId, queueId],
+    );
+    return rows.map(mapQueueEntry);
+  }
+
+  async updateQueueEntry(
+    organizationId: string,
+    entryId: string,
+    patch: Partial<QueueEntryRecord>,
+  ): Promise<QueueEntryRecord | null> {
+    const row = await this.one(
+      `UPDATE queue_entries SET
+         status = COALESCE($3, status),
+         priority = COALESCE($4, priority),
+         called_at = CASE WHEN $5 THEN $6 ELSE called_at END,
+         recall_count = COALESCE($7, recall_count),
+         serving_at = CASE WHEN $8 THEN $9 ELSE serving_at END,
+         skipped_at = CASE WHEN $10 THEN $11 ELSE skipped_at END,
+         completed_at = CASE WHEN $12 THEN $13 ELSE completed_at END,
+         version = version + 1,
+         updated_at = now()
+       WHERE organization_id = $1 AND id = $2
+       RETURNING *`,
+      [
+        organizationId,
+        entryId,
+        patch.status ?? null,
+        patch.priority ?? null,
+        "calledAt" in patch,
+        patch.calledAt?.toISOString() ?? null,
+        patch.recallCount ?? null,
+        "servingAt" in patch,
+        patch.servingAt?.toISOString() ?? null,
+        "skippedAt" in patch,
+        patch.skippedAt?.toISOString() ?? null,
+        "completedAt" in patch,
+        patch.completedAt?.toISOString() ?? null,
+      ],
+    );
+    return row ? mapQueueEntry(row) : null;
+  }
+
+  async createReminder(reminder: ReminderRecord): Promise<boolean> {
+    const row = await this.one(
+      `INSERT INTO notifications
+         (id, organization_id, facility_id, recipient_patient_id, appointment_id,
+          channel, status, template_code, title, body, payload,
+          scheduled_at, dedupe_key)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       ON CONFLICT (organization_id, dedupe_key)
+         WHERE dedupe_key IS NOT NULL DO NOTHING
+       RETURNING id`,
+      [
+        reminder.id,
+        reminder.organizationId,
+        reminder.facilityId,
+        reminder.patientId,
+        reminder.appointmentId,
+        reminder.channel,
+        reminder.status,
+        reminder.templateCode,
+        reminder.title,
+        reminder.body,
+        JSON.stringify({ appointmentId: reminder.appointmentId }),
+        reminder.scheduledAt?.toISOString() ?? null,
+        reminder.dedupeKey,
+      ],
+    );
+    return row !== null;
+  }
+
+  async listReminders(organizationId: string, appointmentId: string): Promise<ReminderRecord[]> {
+    const rows = await this.many(
+      `SELECT * FROM notifications
+       WHERE organization_id = $1 AND appointment_id = $2
+       ORDER BY scheduled_at NULLS LAST, created_at`,
+      [organizationId, appointmentId],
+    );
+    return rows.map(mapReminder);
+  }
+
+  async cancelScheduledReminders(organizationId: string, appointmentId: string): Promise<number> {
+    const rows = await this.many(
+      `UPDATE notifications SET status = 'cancelled', updated_at = now()
+       WHERE organization_id = $1 AND appointment_id = $2 AND status = 'scheduled'
+       RETURNING id`,
+      [organizationId, appointmentId],
+    );
+    return rows.length;
   }
 
   async countBookedAppointments(input: {

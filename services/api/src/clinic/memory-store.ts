@@ -1,4 +1,5 @@
 import type { AuditEvent } from "../auth/store";
+import { utcToZonedParts } from "./timezone";
 import {
   ClinicStoreConflict,
   type AllergyRecord,
@@ -16,6 +17,12 @@ import {
   type PatientIdentifierRecord,
   type PatientRecord,
   type PractitionerRecord,
+  type AppointmentHistoryRecord,
+  type AppointmentRecord,
+  type QueueEntryRecord,
+  type QueueRecord,
+  type ReminderRecord,
+  type RoomRef,
 } from "./store";
 
 /** In-memory ClinicStore for unit tests / explicit local demos.
@@ -44,7 +51,14 @@ export class MemoryClinicStore implements ClinicStore {
     organizationId: string;
     facilityId: string;
     departmentId: string | null;
+    name?: string;
   }> = [];
+  appointments: AppointmentRecord[] = [];
+  appointmentHistory: AppointmentHistoryRecord[] = [];
+  queues: QueueRecord[] = [];
+  queueEntries: QueueEntryRecord[] = [];
+  reminders: ReminderRecord[] = [];
+  private tokenSequences = new Map<string, number>();
   bookedAppointments: Array<{
     organizationId: string;
     practitionerId: string;
@@ -590,6 +604,288 @@ export class MemoryClinicStore implements ClinicStore {
     );
   }
 
+  async findRoom(organizationId: string, roomId: string): Promise<RoomRef | null> {
+    const room = this.rooms.find((r) => r.organizationId === organizationId && r.id === roomId);
+    return room
+      ? {
+          id: room.id,
+          organizationId: room.organizationId,
+          facilityId: room.facilityId,
+          departmentId: room.departmentId,
+          name: room.name ?? room.id,
+        }
+      : null;
+  }
+
+  private assertNoOverlap(candidate: AppointmentRecord, excludeId?: string): void {
+    const active = ["requested", "confirmed", "checked_in", "in_progress"];
+    if (!active.includes(candidate.status)) return;
+    const clash = this.appointments.some(
+      (a) =>
+        a.id !== excludeId &&
+        a.organizationId === candidate.organizationId &&
+        a.practitionerId === candidate.practitionerId &&
+        active.includes(a.status) &&
+        a.startsAt < candidate.endsAt &&
+        candidate.startsAt < a.endsAt,
+    );
+    if (clash) {
+      throw new ClinicStoreConflict("practitioner already has an appointment in this time");
+    }
+  }
+
+  async createAppointment(appointment: AppointmentRecord): Promise<void> {
+    if (
+      appointment.idempotencyKey &&
+      this.appointments.some(
+        (a) =>
+          a.organizationId === appointment.organizationId &&
+          a.idempotencyKey === appointment.idempotencyKey,
+      )
+    ) {
+      throw new ClinicStoreConflict("idempotency key already used");
+    }
+    this.assertNoOverlap(appointment);
+    this.appointments.push(appointment);
+  }
+
+  async findAppointment(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<AppointmentRecord | null> {
+    return (
+      this.appointments.find(
+        (a) => a.organizationId === organizationId && a.id === appointmentId,
+      ) ?? null
+    );
+  }
+
+  async findAppointmentByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<AppointmentRecord | null> {
+    return (
+      this.appointments.find(
+        (a) => a.organizationId === organizationId && a.idempotencyKey === idempotencyKey,
+      ) ?? null
+    );
+  }
+
+  async listAppointments(input: {
+    organizationId: string;
+    facilityId?: string;
+    practitionerId?: string;
+    patientId?: string;
+    status?: string;
+    fromUtc?: Date;
+    toUtc?: Date;
+  }): Promise<AppointmentRecord[]> {
+    return this.appointments
+      .filter(
+        (a) =>
+          a.organizationId === input.organizationId &&
+          (!input.facilityId || a.facilityId === input.facilityId) &&
+          (!input.practitionerId || a.practitionerId === input.practitionerId) &&
+          (!input.patientId || a.patientId === input.patientId) &&
+          (!input.status || a.status === input.status) &&
+          (!input.fromUtc || a.endsAt > input.fromUtc) &&
+          (!input.toUtc || a.startsAt < input.toUtc),
+      )
+      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  }
+
+  async updateAppointment(
+    organizationId: string,
+    appointmentId: string,
+    patch: Partial<AppointmentRecord>,
+  ): Promise<AppointmentRecord | null> {
+    const existing = await this.findAppointment(organizationId, appointmentId);
+    if (!existing) return null;
+    const merged = { ...existing, ...patch };
+    this.assertNoOverlap(merged, appointmentId);
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    return existing;
+  }
+
+  async createAppointmentHistory(entry: AppointmentHistoryRecord): Promise<void> {
+    this.appointmentHistory.push(entry);
+  }
+
+  async listAppointmentHistory(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<AppointmentHistoryRecord[]> {
+    return this.appointmentHistory.filter(
+      (h) => h.organizationId === organizationId && h.appointmentId === appointmentId,
+    );
+  }
+
+  async countPatientNoShows(organizationId: string, patientId: string): Promise<number> {
+    return this.appointments.filter(
+      (a) =>
+        a.organizationId === organizationId && a.patientId === patientId && a.status === "no_show",
+    ).length;
+  }
+
+  async findQueue(input: {
+    organizationId: string;
+    facilityId: string;
+    practitionerId: string;
+    serviceDate: string;
+  }): Promise<QueueRecord | null> {
+    return (
+      this.queues.find(
+        (q) =>
+          q.organizationId === input.organizationId &&
+          q.facilityId === input.facilityId &&
+          q.practitionerId === input.practitionerId &&
+          q.serviceDate === input.serviceDate,
+      ) ?? null
+    );
+  }
+
+  async findQueueById(organizationId: string, queueId: string): Promise<QueueRecord | null> {
+    return this.queues.find((q) => q.organizationId === organizationId && q.id === queueId) ?? null;
+  }
+
+  async createQueue(queue: QueueRecord): Promise<void> {
+    if (
+      queue.practitionerId &&
+      this.queues.some(
+        (q) =>
+          q.organizationId === queue.organizationId &&
+          q.facilityId === queue.facilityId &&
+          q.practitionerId === queue.practitionerId &&
+          q.serviceDate === queue.serviceDate,
+      )
+    ) {
+      throw new ClinicStoreConflict("queue already exists for this practitioner and day");
+    }
+    this.queues.push(queue);
+  }
+
+  async listQueues(input: {
+    organizationId: string;
+    facilityId: string;
+    practitionerId?: string;
+    serviceDate: string;
+  }): Promise<QueueRecord[]> {
+    return this.queues.filter(
+      (q) =>
+        q.organizationId === input.organizationId &&
+        q.facilityId === input.facilityId &&
+        q.serviceDate === input.serviceDate &&
+        (!input.practitionerId || q.practitionerId === input.practitionerId),
+    );
+  }
+
+  async allocateTokenNumber(organizationId: string, queueId: string): Promise<number> {
+    const key = `${organizationId}:${queueId}`;
+    const next = this.tokenSequences.get(key) ?? 1;
+    this.tokenSequences.set(key, next + 1);
+    return next;
+  }
+
+  async createQueueEntry(entry: QueueEntryRecord): Promise<void> {
+    const active = ["waiting", "called", "serving", "skipped"];
+    if (
+      this.queueEntries.some(
+        (e) =>
+          e.queueId === entry.queueId &&
+          e.serviceDate === entry.serviceDate &&
+          e.tokenNumber === entry.tokenNumber,
+      )
+    ) {
+      throw new ClinicStoreConflict("token number already used in this queue");
+    }
+    if (
+      entry.appointmentId &&
+      active.includes(entry.status) &&
+      this.queueEntries.some(
+        (e) =>
+          e.organizationId === entry.organizationId &&
+          e.appointmentId === entry.appointmentId &&
+          active.includes(e.status),
+      )
+    ) {
+      throw new ClinicStoreConflict("appointment already has an active queue entry");
+    }
+    this.queueEntries.push(entry);
+  }
+
+  async findQueueEntry(organizationId: string, entryId: string): Promise<QueueEntryRecord | null> {
+    return (
+      this.queueEntries.find((e) => e.organizationId === organizationId && e.id === entryId) ?? null
+    );
+  }
+
+  async findActiveEntryForAppointment(
+    organizationId: string,
+    appointmentId: string,
+  ): Promise<QueueEntryRecord | null> {
+    const active = ["waiting", "called", "serving", "skipped"];
+    return (
+      this.queueEntries.find(
+        (e) =>
+          e.organizationId === organizationId &&
+          e.appointmentId === appointmentId &&
+          active.includes(e.status),
+      ) ?? null
+    );
+  }
+
+  async listQueueEntries(organizationId: string, queueId: string): Promise<QueueEntryRecord[]> {
+    return this.queueEntries
+      .filter((e) => e.organizationId === organizationId && e.queueId === queueId)
+      .sort((a, b) => a.tokenNumber - b.tokenNumber);
+  }
+
+  async updateQueueEntry(
+    organizationId: string,
+    entryId: string,
+    patch: Partial<QueueEntryRecord>,
+  ): Promise<QueueEntryRecord | null> {
+    const existing = await this.findQueueEntry(organizationId, entryId);
+    if (!existing) return null;
+    Object.assign(existing, patch, { version: existing.version + 1, updatedAt: new Date() });
+    return existing;
+  }
+
+  async createReminder(reminder: ReminderRecord): Promise<boolean> {
+    if (
+      reminder.dedupeKey &&
+      this.reminders.some(
+        (r) => r.organizationId === reminder.organizationId && r.dedupeKey === reminder.dedupeKey,
+      )
+    ) {
+      return false;
+    }
+    this.reminders.push(reminder);
+    return true;
+  }
+
+  async listReminders(organizationId: string, appointmentId: string): Promise<ReminderRecord[]> {
+    return this.reminders
+      .filter((r) => r.organizationId === organizationId && r.appointmentId === appointmentId)
+      .sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0));
+  }
+
+  async cancelScheduledReminders(organizationId: string, appointmentId: string): Promise<number> {
+    let cancelled = 0;
+    for (const reminder of this.reminders) {
+      if (
+        reminder.organizationId === organizationId &&
+        reminder.appointmentId === appointmentId &&
+        reminder.status === "scheduled"
+      ) {
+        reminder.status = "cancelled";
+        reminder.updatedAt = new Date();
+        cancelled++;
+      }
+    }
+    return cancelled;
+  }
+
   async countBookedAppointments(input: {
     organizationId: string;
     practitionerId: string;
@@ -599,7 +895,7 @@ export class MemoryClinicStore implements ClinicStore {
     startsAt?: string;
     endsAt?: string;
   }): Promise<number> {
-    return this.bookedAppointments.filter(
+    const seeded = this.bookedAppointments.filter(
       (a) =>
         a.organizationId === input.organizationId &&
         a.practitionerId === input.practitionerId &&
@@ -609,5 +905,22 @@ export class MemoryClinicStore implements ClinicStore {
         (!input.startsAt || a.startsAt >= input.startsAt) &&
         (!input.endsAt || a.startsAt < input.endsAt),
     ).length;
+    const real = this.appointments.filter((a) => {
+      if (
+        a.organizationId !== input.organizationId ||
+        a.practitionerId !== input.practitionerId ||
+        a.facilityId !== input.facilityId ||
+        ["cancelled", "no_show"].includes(a.status)
+      ) {
+        return false;
+      }
+      const local = utcToZonedParts(a.startsAt, input.timezone);
+      return (
+        local.date === input.serviceDate &&
+        (!input.startsAt || local.time >= input.startsAt.slice(0, 5)) &&
+        (!input.endsAt || local.time < input.endsAt.slice(0, 5))
+      );
+    }).length;
+    return seeded + real;
   }
 }

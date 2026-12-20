@@ -132,18 +132,18 @@ ClinicFlow/
 
 ### Phase 5 — Appointments and live queue (12)
 
-- [ ] Available slot calculation
-- [ ] Create appointment with conflict rejection
-- [ ] Walk-in appointment creation
-- [ ] Reschedule and cancel with history
-- [ ] Appointment status lifecycle
-- [ ] Check-in creates queue entry
-- [ ] Atomic token number generation
-- [ ] Call next, recall, skip, serving, complete
-- [ ] Privacy-safe waiting-room display data
-- [ ] WebSocket queue synchronisation
-- [ ] No-show tracking
-- [ ] Appointment reminder scheduling
+- [x] Available slot calculation
+- [x] Create appointment with conflict rejection
+- [x] Walk-in appointment creation
+- [x] Reschedule and cancel with history
+- [x] Appointment status lifecycle
+- [x] Check-in creates queue entry
+- [x] Atomic token number generation
+- [x] Call next, recall, skip, serving, complete
+- [x] Privacy-safe waiting-room display data
+- [x] WebSocket queue synchronisation
+- [x] No-show tracking
+- [x] Appointment reminder scheduling
 
 ### Phase 6 — Consultation, prescription, diagnostics (14)
 
@@ -228,4 +228,4 @@ ClinicFlow/
 
 ## Current status
 
-Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, and a real email provider remain open.
+Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are on `dev` (ed34b05, CI #4 green). Phase 4 patients, practitioners and scheduling setup are on `dev` (4a54bdf, CI #5 green). Phase 5 appointments and live queue are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, a real email provider, and reminder sending (Phase 7) remain open. Flutter CI remains skipped by Mahedi's decision and returns before Phase 8.

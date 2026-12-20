@@ -9,6 +9,7 @@ const coreSql = [
   "0001_core_schema.sql",
   "0003_auth_sessions.sql",
   "0004_patients_practitioners.sql",
+  "0005_appointments_queue.sql",
 ]
   .map((f) => readFileSync(path.join(migrationsDir, f), "utf8"))
   .join("\n");
@@ -16,6 +17,7 @@ const rlsSql = [
   "0002_row_level_security.sql",
   "0003_auth_sessions.sql",
   "0004_patients_practitioners.sql",
+  "0005_appointments_queue.sql",
 ]
   .map((f) => readFileSync(path.join(migrationsDir, f), "utf8"))
   .join("\n");

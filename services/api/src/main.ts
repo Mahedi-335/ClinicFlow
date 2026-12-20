@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
+import { QueueGateway } from "./clinic/queue.gateway";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
@@ -17,6 +18,9 @@ async function bootstrap(): Promise<void> {
     .build();
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup("api/docs", app, document);
+
+  // Live queue WebSocket: ws://host/api/v1/queue/stream
+  app.get(QueueGateway).attach(app.getHttpServer());
 
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);

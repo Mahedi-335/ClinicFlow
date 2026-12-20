@@ -12,7 +12,7 @@
     "smoke": "node scripts/smoke.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "db:seed": "node scripts/seed.mjs",
-    "test:integration": "vitest run test/tenant-isolation.integration.spec.ts test/auth.integration.spec.ts test/clinic.integration.spec.ts"
+    "test:integration": "vitest run test/tenant-isolation.integration.spec.ts test/auth.integration.spec.ts test/clinic.integration.spec.ts test/scheduling.integration.spec.ts"
   },
   "dependencies": {
     "@clinicflow/shared": "*",
@@ -24,10 +24,12 @@
     "hash-wasm": "^4.13.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.19.0"
   }
 }
