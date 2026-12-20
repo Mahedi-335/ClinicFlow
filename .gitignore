@@ -16,3 +16,6 @@ apps/mobile/build/
 apps/mobile/android/local.properties
 apps/mobile/android/.gradle/
 apps/mobile/pubspec.lock
+
+# Android Studio
+.idea/
