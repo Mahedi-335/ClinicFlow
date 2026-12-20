@@ -3,7 +3,9 @@ import 'package:get/get.dart';
 
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
+import '../../core/api/clinicflow_api_client.dart';
 import '../../core/repositories/repositories.dart';
+import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
@@ -15,59 +17,88 @@ class DiagnosticsScreen extends StatefulWidget {
 }
 
 class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
-  late List<DiagnosticOrder> _orders = DemoClinicData.instance
-      .diagnosticOrders();
+  late List<DiagnosticOrder> _orders =
+      DemoClinicData.instance.diagnosticOrders();
 
   StatusChip _chip(String status) => switch (status) {
-    'ordered' => const StatusChip(
-      label: 'Ordered',
-      icon: Icons.assignment_rounded,
-      color: ClinicColors.violet,
-      soft: ClinicColors.violetSoft,
-    ),
-    'collected' => const StatusChip(
-      label: 'Collected',
-      icon: Icons.science_rounded,
-      color: ClinicColors.blue,
-      soft: ClinicColors.blueSoft,
-    ),
-    'processing' => const StatusChip(
-      label: 'Processing',
-      icon: Icons.hourglass_top_rounded,
-      color: ClinicColors.amber,
-      soft: ClinicColors.amberSoft,
-    ),
-    'completed' => const StatusChip(
-      label: 'Result entered',
-      icon: Icons.fact_check_rounded,
-      color: ClinicColors.tealDark,
-      soft: ClinicColors.tealSoft,
-    ),
-    'reviewed' => const StatusChip(
-      label: 'Reviewed',
-      icon: Icons.verified_rounded,
-      color: ClinicColors.green,
-      soft: ClinicColors.greenSoft,
-    ),
-    _ => const StatusChip(
-      label: 'Cancelled',
-      icon: Icons.cancel_rounded,
-      color: ClinicColors.red,
-      soft: ClinicColors.redSoft,
-    ),
-  };
+        'ordered' => const StatusChip(
+            label: 'Ordered',
+            icon: Icons.assignment_rounded,
+            color: ClinicColors.violet,
+            soft: ClinicColors.violetSoft,
+          ),
+        'collected' => const StatusChip(
+            label: 'Collected',
+            icon: Icons.science_rounded,
+            color: ClinicColors.blue,
+            soft: ClinicColors.blueSoft,
+          ),
+        'processing' => const StatusChip(
+            label: 'Processing',
+            icon: Icons.hourglass_top_rounded,
+            color: ClinicColors.amber,
+            soft: ClinicColors.amberSoft,
+          ),
+        'completed' => const StatusChip(
+            label: 'Result entered',
+            icon: Icons.fact_check_rounded,
+            color: ClinicColors.tealDark,
+            soft: ClinicColors.tealSoft,
+          ),
+        'reviewed' => const StatusChip(
+            label: 'Reviewed',
+            icon: Icons.verified_rounded,
+            color: ClinicColors.green,
+            soft: ClinicColors.greenSoft,
+          ),
+        _ => const StatusChip(
+            label: 'Cancelled',
+            icon: Icons.cancel_rounded,
+            color: ClinicColors.red,
+            soft: ClinicColors.redSoft,
+          ),
+      };
 
-  void _advance(DiagnosticOrder order) {
+  Future<void> _advance(DiagnosticOrder order) async {
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      try {
+        switch (order.status) {
+          case 'ordered':
+            await data.repositories.collectSpecimen(
+                order.itemId, 'SPEC-${DateTime.now().millisecondsSinceEpoch}',);
+          case 'collected':
+            await data.repositories.startProcessing(order.itemId);
+          case 'processing':
+            final value = await _askResultValue(order);
+            if (value == null) return;
+            await data.repositories.enterResult(order.itemId, value: value);
+          case 'completed':
+            if (order.resultId == null) {
+              showClinicSnack('Result is not ready to authorize yet.');
+              return;
+            }
+            await data.repositories.authorizeResult(order.resultId!);
+          default:
+            return;
+        }
+        await data.refreshDiagnostics();
+        showClinicSnack('${order.testName} updated.');
+      } on ApiException catch (e) {
+        showClinicSnack(e.message);
+      }
+      return;
+    }
     final next = switch (order.status) {
       'ordered' => order.copyWith(status: 'collected'),
       'collected' => order.copyWith(status: 'processing'),
       'processing' => order.copyWith(
-        status: 'completed',
-        resultValue: '7.8',
-        unit: '%',
-        flag: 'high',
-        enteredBy: 'Lab Tech Rina',
-      ),
+          status: 'completed',
+          resultValue: '7.8',
+          unit: '%',
+          flag: 'high',
+          enteredBy: 'Lab Tech Rina',
+        ),
       'completed' => order.copyWith(status: 'reviewed'),
       _ => order,
     };
@@ -84,18 +115,63 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     );
   }
 
+  Future<String?> _askResultValue(DiagnosticOrder order) async {
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Enter ${order.testName} result'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Result value'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Save result'),
+          ),
+        ],
+      ),
+    );
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
   String? _actionLabel(String status) => switch (status) {
-    'ordered' => 'Collect specimen',
-    'collected' => 'Start processing',
-    'processing' => 'Enter result',
-    'completed' => 'Authorize result',
-    _ => null,
-  };
+        'ordered' => 'Collect specimen',
+        'collected' => 'Start processing',
+        'processing' => 'Enter result',
+        'completed' => 'Authorize result',
+        _ => null,
+      };
 
   @override
   Widget build(BuildContext context) {
     final role = Get.find<ShellController>().role.value;
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      if (!Get.find<ShellController>().canAny([
+        'diagnostics.order',
+        'diagnostics.result.enter',
+        'diagnostics.result.authorize',
+        'encounters.read',
+      ])) {
+        return StateView.permission();
+      }
+      return Obx(() {
+        _orders = data.diagnosticOrders.toList();
+        return _body(context, role);
+      });
+    }
     if (!role.canDiagnostics) return StateView.permission();
+    return _body(context, role);
+  }
+
+  Widget _body(BuildContext context, ClinicRole role) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -216,8 +292,9 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           const SizedBox(height: Space.md),
         ],
         OutlinedButton.icon(
-          onPressed: () =>
-              showClinicSnack('New diagnostic order form connects in Phase 9.'),
+          onPressed: () => showClinicSnack(Get.find<ClinicData>().isLive
+              ? 'Order tests from the doctor workspace encounter.'
+              : 'New diagnostic order form connects in Phase 9.',),
           icon: const Icon(Icons.add_rounded),
           label: const Text('New diagnostic order'),
         ),

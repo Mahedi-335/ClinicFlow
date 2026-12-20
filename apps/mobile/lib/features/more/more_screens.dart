@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../app/theme.dart';
+import '../../core/api/clinicflow_api_client.dart';
 import '../../core/models/models.dart';
+import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../appointments/appointments_screen.dart';
 import '../billing/billing_screen.dart';
@@ -21,7 +23,7 @@ class MoreScreen extends StatelessWidget {
     final shell = Get.find<ShellController>();
     final role = shell.role.value;
     final items = <(IconData, String, String, VoidCallback)>[
-      if (role.canBook)
+      if (shell.can('appointments.manage') && role.canBook)
         (
           Icons.calendar_month_rounded,
           'appointments'.tr,
@@ -78,9 +80,17 @@ class MoreScreen extends StatelessWidget {
           () => Get.to<void>(() => const DepartmentsRoomsScreen()),
         ),
       (
+        Icons.notifications_rounded,
+        'Notifications',
+        'Queue, reminders and results centre',
+        () => Get.to<void>(() => const NotificationsScreen()),
+      ),
+      (
         Icons.settings_rounded,
         'settings'.tr,
-        'Language, profile, demo role',
+        shell.isLive
+            ? 'Language, profile, sign out'
+            : 'Language, profile, demo role',
         () => Get.to<void>(() => const SettingsScreen()),
       ),
     ];
@@ -142,7 +152,7 @@ class _PushedAppointments extends StatelessWidget {
   Widget build(BuildContext context) {
     return const ClinicPage(
       title: 'Appointments',
-      subtitle: 'Demo schedule',
+      subtitle: 'Calendar, booking, check-in',
       children: [AppointmentsScreen()],
     );
   }
@@ -155,7 +165,7 @@ class _PushedDiagnostics extends StatelessWidget {
   Widget build(BuildContext context) {
     return const ClinicPage(
       title: 'Diagnostics',
-      subtitle: 'Demo orders',
+      subtitle: 'Orders, specimen, results',
       children: [DiagnosticsScreen()],
     );
   }
@@ -168,7 +178,7 @@ class _PushedBilling extends StatelessWidget {
   Widget build(BuildContext context) {
     return const ClinicPage(
       title: 'Billing',
-      subtitle: 'Demo invoices',
+      subtitle: 'Invoices, payments, refunds',
       children: [BillingScreen()],
     );
   }
@@ -485,6 +495,8 @@ class StaffScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final data = Get.find<ClinicData>();
+    if (data.isLive) return const _LiveStaffScreen();
     return ClinicPage(
       title: 'Staff & roles',
       subtitle: 'Access is permission-checked on the server',
@@ -520,9 +532,8 @@ class StaffScreen extends StatelessWidget {
         PrimaryButton(
           label: 'Invite staff member',
           icon: Icons.person_add_rounded,
-          onPressed: () => showClinicSnack(
-            'Invitations send through the live API in Phase 9.',
-          ),
+          onPressed: () =>
+              showClinicSnack('Invitations send through the live API.'),
         ),
       ],
     );
@@ -541,6 +552,8 @@ class DepartmentsRoomsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final data = Get.find<ClinicData>();
+    if (data.isLive) return const _LiveDepartmentsScreen();
     return ClinicPage(
       title: 'Departments & rooms',
       subtitle: 'Main chamber structure',
@@ -585,7 +598,7 @@ class DepartmentsRoomsScreen extends StatelessWidget {
         ],
         OutlinedButton.icon(
           onPressed: () =>
-              showClinicSnack('Department editing connects in Phase 9.'),
+              showClinicSnack('Add departments from facility setup.'),
           icon: const Icon(Icons.add_rounded),
           label: const Text('Add department or room'),
         ),
@@ -602,24 +615,39 @@ class SettingsScreen extends StatelessWidget {
     final shell = Get.find<ShellController>();
     return ClinicPage(
       title: 'settings'.tr,
-      subtitle: 'Profile, language and demo controls',
+      subtitle: shell.isLive
+          ? 'Profile, language and session'
+          : 'Profile, language and demo controls',
       children: [
         PremiumCard(
           child: Row(
             children: [
-              const AvatarBadge(initials: 'FR', size: 54),
+              AvatarBadge(
+                  initials: shell.isLive && shell.session?.user != null
+                      ? shell.session!.user!.displayName
+                          .split(' ')
+                          .map((e) => e.isEmpty ? '' : e[0])
+                          .take(2)
+                          .join()
+                          .toUpperCase()
+                      : 'FR',
+                  size: 54,),
               const SizedBox(width: Space.lg),
               Expanded(
                 child: Obx(
                   () => Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Demo user',
-                        style: TextStyle(fontWeight: FontWeight.w800),
+                      Text(
+                        shell.isLive
+                            ? (shell.session?.user?.displayName ?? 'User')
+                            : 'Demo user',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       Text(
-                        '${shell.role.value.label} · Demo Care Clinic',
+                        shell.isLive
+                            ? '${shell.role.value.label} · ${shell.session?.user?.email ?? ''}'
+                            : '${shell.role.value.label} · Demo Care Clinic',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall,
@@ -660,28 +688,31 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Space.xl),
-        const SectionHeader(
-          title: 'Demo role switcher',
-          subtitle: 'Judge each role UI here. Live app role comes from login.',
-        ),
-        const SizedBox(height: Space.md),
-        Obx(
-          () => Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
-            children: [
-              for (final role in ClinicRole.values)
-                ChoiceChip(
-                  label: Text(role.label),
-                  selected: shell.role.value == role,
-                  onSelected: (_) {
-                    shell.selectRole(role);
-                    showClinicSnack('Now viewing as ${role.label} (demo).');
-                  },
-                ),
-            ],
+        if (!shell.isLive)
+          const SectionHeader(
+            title: 'Demo role switcher',
+            subtitle:
+                'Judge each role UI here. Live app role comes from login.',
           ),
-        ),
+        const SizedBox(height: Space.md),
+        if (!shell.isLive)
+          Obx(
+            () => Wrap(
+              spacing: Space.sm,
+              runSpacing: Space.sm,
+              children: [
+                for (final role in ClinicRole.values)
+                  ChoiceChip(
+                    label: Text(role.label),
+                    selected: shell.role.value == role,
+                    onSelected: (_) {
+                      shell.selectRole(role);
+                      showClinicSnack('Now viewing as ${role.label} (demo).');
+                    },
+                  ),
+              ],
+            ),
+          ),
         const SizedBox(height: Space.xl),
         const OfflineBanner(),
         const SizedBox(height: Space.lg),
@@ -695,14 +726,300 @@ class SettingsScreen extends StatelessWidget {
               ),
               const SizedBox(height: Space.sm),
               Text(
-                'Phase 8 premium UI with demo data. Phase 9 connects the '
-                'live API, secure token storage, WebSocket queue and push '
-                'notifications.',
+                shell.isLive
+                    ? 'Live API connected. Tokens are stored securely on '
+                        'this device; queue updates sync over WebSocket.'
+                    : 'Demo mode with labelled demo data. Live mode '
+                        'connects the real clinic API.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+class NotificationsScreen extends StatelessWidget {
+  const NotificationsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final data = Get.find<ClinicData>();
+    return ClinicPage(
+      title: 'Notifications',
+      subtitle: data.isLive
+          ? 'Queue, reminder and result notifications'
+          : 'Demo notification centre',
+      children: [
+        if (!data.isLive)
+          StateView.empty(title: 'No notifications in demo mode')
+        else
+          Obx(() {
+            final items = data.notifications.toList();
+            if (items.isEmpty) {
+              return StateView.empty(title: 'No notifications yet');
+            }
+            return Column(
+              children: [
+                for (final item in items) ...[
+                  PremiumCard(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.notifications_rounded,
+                            color: ClinicColors.tealDark,),
+                        const SizedBox(width: Space.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item.title,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,),),
+                              Text('${item.channel} · ${item.status}',
+                                  style: Theme.of(context).textTheme.bodySmall,),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: Space.md),
+                ],
+              ],
+            );
+          }),
+      ],
+    );
+  }
+}
+
+class _LiveStaffScreen extends StatefulWidget {
+  const _LiveStaffScreen();
+  @override
+  State<_LiveStaffScreen> createState() => _LiveStaffScreenState();
+}
+
+class _LiveStaffScreenState extends State<_LiveStaffScreen> {
+  List<Map<String, dynamic>> _staff = const [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final staff = await Get.find<ClinicData>().repositories.staff();
+      if (mounted) {
+        setState(() {
+          _staff = staff;
+          _loading = false;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _loading = false);
+      showClinicSnack(e.message);
+    }
+  }
+
+  Future<void> _invite() async {
+    final email = TextEditingController();
+    final name = TextEditingController();
+    var role = 'receptionist';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Invite staff member'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: name,
+              decoration: const InputDecoration(labelText: 'Full name'),
+            ),
+            TextField(
+              controller: email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email'),
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: role,
+              decoration: const InputDecoration(labelText: 'Role'),
+              items: const [
+                DropdownMenuItem(value: 'doctor', child: Text('Doctor')),
+                DropdownMenuItem(
+                    value: 'receptionist', child: Text('Receptionist'),),
+                DropdownMenuItem(value: 'nurse', child: Text('Nurse')),
+                DropdownMenuItem(
+                    value: 'billing_officer', child: Text('Billing'),),
+                DropdownMenuItem(
+                    value: 'diagnostic_technician',
+                    child: Text('Diagnostic technician'),),
+                DropdownMenuItem(
+                    value: 'clinic_administrator',
+                    child: Text('Administrator'),),
+              ],
+              onChanged: (value) => role = value ?? role,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Send invitation'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await Get.find<ClinicData>().repositories.inviteStaff(
+            email: email.text.trim(),
+            displayName: name.text.trim(),
+            role: role,
+          );
+      showClinicSnack('Invitation sent to ${email.text.trim()}.');
+      await _load();
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClinicPage(
+      title: 'Staff & roles',
+      subtitle: 'Access is permission-checked on the server',
+      children: [
+        if (_loading)
+          const Center(child: CircularProgressIndicator())
+        else if (_staff.isEmpty)
+          StateView.empty(title: 'No staff yet')
+        else
+          PremiumCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (var i = 0; i < _staff.length; i++) ...[
+                  ListTile(
+                    minTileHeight: 68,
+                    leading: AvatarBadge(
+                      initials:
+                          '${_staff[i]['displayName'] ?? 'S'}'.substring(0, 1),
+                      size: 46,
+                    ),
+                    title: Text('${_staff[i]['displayName'] ?? 'Staff'}'),
+                    subtitle: Text(
+                      '${_staff[i]['email'] ?? ''} · ${(_staff[i]['roles'] as List?)?.map((r) => (r as Map)['role']).join(', ') ?? ''}',
+                    ),
+                    trailing: StatusChip(
+                      label: '${_staff[i]['status'] ?? 'active'}',
+                      icon: Icons.check_circle_rounded,
+                      color: ClinicColors.green,
+                      soft: ClinicColors.greenSoft,
+                    ),
+                  ),
+                  if (i < _staff.length - 1) const Divider(indent: 72),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: Space.lg),
+        PrimaryButton(
+          label: 'Invite staff member',
+          icon: Icons.person_add_rounded,
+          onPressed: _invite,
+        ),
+      ],
+    );
+  }
+}
+
+class _LiveDepartmentsScreen extends StatefulWidget {
+  const _LiveDepartmentsScreen();
+  @override
+  State<_LiveDepartmentsScreen> createState() => _LiveDepartmentsScreenState();
+}
+
+class _LiveDepartmentsScreenState extends State<_LiveDepartmentsScreen> {
+  List<Map<String, dynamic>> _departments = const [];
+  List<Map<String, dynamic>> _rooms = const [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final repositories = Get.find<ClinicData>().repositories;
+    try {
+      final departments = await repositories.departments();
+      final rooms = await repositories.rooms();
+      if (mounted) {
+        setState(() {
+          _departments = departments;
+          _rooms = rooms;
+          _loading = false;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _loading = false);
+      showClinicSnack(e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClinicPage(
+      title: 'Departments & rooms',
+      subtitle: 'Live facility structure',
+      children: [
+        if (_loading)
+          const Center(child: CircularProgressIndicator())
+        else ...[
+          const SectionHeader(title: 'Departments'),
+          const SizedBox(height: Space.md),
+          if (_departments.isEmpty)
+            StateView.empty(title: 'No departments yet')
+          else
+            for (final department in _departments) ...[
+              PremiumCard(
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.apartment_rounded),
+                  title: Text('${department['name'] ?? 'Department'}'),
+                  subtitle: Text('${department['code'] ?? ''}'),
+                ),
+              ),
+              const SizedBox(height: Space.md),
+            ],
+          const SectionHeader(title: 'Rooms'),
+          const SizedBox(height: Space.md),
+          if (_rooms.isEmpty)
+            StateView.empty(title: 'No rooms yet')
+          else
+            for (final room in _rooms) ...[
+              PremiumCard(
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.meeting_room_rounded),
+                  title: Text('${room['name'] ?? 'Room'}'),
+                  subtitle: Text('${room['code'] ?? ''}'),
+                ),
+              ),
+              const SizedBox(height: Space.md),
+            ],
+        ],
       ],
     );
   }

@@ -3,7 +3,9 @@ import 'package:get/get.dart';
 
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
+import '../../core/api/clinicflow_api_client.dart';
 import '../../core/repositories/repositories.dart';
+import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
@@ -17,15 +19,38 @@ class QueueScreen extends StatefulWidget {
 class _QueueScreenState extends State<QueueScreen> {
   late List<QueueEntry> _entries = DemoClinicData.instance.entries();
 
-  void _setStatus(QueueEntry entry, QueueStatus status, String message) {
+  Future<void> _setStatus(
+    QueueEntry entry,
+    QueueStatus status,
+    String message,
+  ) async {
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      final action = switch (status) {
+        QueueStatus.called => 'recall',
+        QueueStatus.serving => 'serving',
+        QueueStatus.completed => 'complete',
+        QueueStatus.skipped => 'skip',
+        _ => null,
+      };
+      if (action == null) return;
+      try {
+        await data.repositories.queueEntryAction(entry.id, action);
+        await data.refreshQueue();
+        await data.refreshAppointments();
+        showClinicSnack(message.replaceAll(' (demo)', ''));
+      } on ApiException catch (e) {
+        showClinicSnack(e.message);
+      }
+      return;
+    }
     setState(() {
       _entries = [
         for (final e in _entries)
           if (e.id == entry.id)
             e.copyWith(
               status: status,
-              recallCount:
-                  status == QueueStatus.called &&
+              recallCount: status == QueueStatus.called &&
                       entry.status == QueueStatus.called
                   ? entry.recallCount + 1
                   : entry.recallCount,
@@ -37,22 +62,42 @@ class _QueueScreenState extends State<QueueScreen> {
     showClinicSnack(message);
   }
 
-  void _callNext() {
-    final waiting =
-        _entries
-            .where(
-              (e) =>
-                  e.status == QueueStatus.waiting ||
-                  e.status == QueueStatus.skipped,
-            )
-            .toList()
-          ..sort((a, b) {
-            if (a.priority != b.priority) return a.priority ? -1 : 1;
-            if (a.status != b.status) {
-              return a.status == QueueStatus.waiting ? -1 : 1;
-            }
-            return a.token.compareTo(b.token);
-          });
+  Future<void> _callNext() async {
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      final queueId = data.queue
+          .where((e) =>
+              e.status == QueueStatus.waiting ||
+              e.status == QueueStatus.skipped,)
+          .map((e) => e.queueId)
+          .firstOrNull;
+      if (queueId == null || queueId.isEmpty) {
+        showClinicSnack('No one is waiting.');
+        return;
+      }
+      try {
+        await data.repositories.callNext(queueId);
+        await data.refreshQueue();
+        showClinicSnack('Next patient called.');
+      } on ApiException catch (e) {
+        showClinicSnack(e.message);
+      }
+      return;
+    }
+    final waiting = _entries
+        .where(
+          (e) =>
+              e.status == QueueStatus.waiting ||
+              e.status == QueueStatus.skipped,
+        )
+        .toList()
+      ..sort((a, b) {
+        if (a.priority != b.priority) return a.priority ? -1 : 1;
+        if (a.status != b.status) {
+          return a.status == QueueStatus.waiting ? -1 : 1;
+        }
+        return a.token.compareTo(b.token);
+      });
     if (waiting.isEmpty) {
       showClinicSnack('No one is waiting.');
       return;
@@ -67,14 +112,30 @@ class _QueueScreenState extends State<QueueScreen> {
   @override
   Widget build(BuildContext context) {
     final role = Get.find<ShellController>().role.value;
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      if (!Get.find<ShellController>().can('queue.manage')) {
+        return StateView.permission();
+      }
+      return Obx(() {
+        _entries = data.queue.toList();
+        return _body(context, role);
+      });
+    }
     if (!role.canQueueManage) return StateView.permission();
+    return _body(context, role);
+  }
+
+  Widget _body(BuildContext context, ClinicRole role) {
     final serving = _entries.where((e) => e.status == QueueStatus.serving);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(
           title: 'queue'.tr,
-          subtitle: 'Dr. Farhana Rahman · Room 3 · live sync in Phase 9',
+          subtitle: Get.find<ClinicData>().isLive
+              ? 'Live queue · sync ${Get.find<ClinicData>().queueConnection.value.name}'
+              : 'Dr. Farhana Rahman · Room 3 · demo queue',
         ),
         const SizedBox(height: Space.lg),
         Container(
@@ -196,12 +257,12 @@ class _QueueScreenState extends State<QueueScreen> {
                         FilledButton.tonalIcon(
                           onPressed:
                               serving.isNotEmpty && serving.first.id != entry.id
-                              ? null
-                              : () => _setStatus(
-                                  entry,
-                                  QueueStatus.serving,
-                                  'Token ${entry.token} now serving (demo).',
-                                ),
+                                  ? null
+                                  : () => _setStatus(
+                                        entry,
+                                        QueueStatus.serving,
+                                        'Token ${entry.token} now serving (demo).',
+                                      ),
                           icon: const Icon(Icons.medical_services_rounded),
                           label: const Text('Start serving'),
                         ),
@@ -251,10 +312,23 @@ class WaitingDisplayScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final entries = DemoClinicData.instance
-        .entries()
-        .where((e) => e.status != QueueStatus.completed)
-        .toList();
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      return Obx(() => _display(
+            context,
+            data.queue.where((e) => e.status != QueueStatus.completed).toList(),
+          ),);
+    }
+    return _display(
+      context,
+      DemoClinicData.instance
+          .entries()
+          .where((e) => e.status != QueueStatus.completed)
+          .toList(),
+    );
+  }
+
+  Widget _display(BuildContext context, List<QueueEntry> entries) {
     final serving = entries.where((e) => e.status == QueueStatus.serving);
     final called = entries.where((e) => e.status == QueueStatus.called);
     final waiting = entries.where(

@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
 import '../../core/repositories/repositories.dart';
+import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../appointments/appointments_screen.dart';
 import '../patients/patients_screens.dart';
@@ -16,24 +17,78 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shell = Get.find<ShellController>();
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      return Obx(() => _body(context, shell, live: true));
+    }
+    return _body(context, shell, live: false);
+  }
+
+  Widget _body(
+    BuildContext context,
+    ShellController shell, {
+    required bool live,
+  }) {
     final role = shell.role.value;
-    final queue = DemoClinicData.instance.entries();
-    final next = queue.firstWhere(
-      (entry) => entry.status == QueueStatus.called,
-      orElse: () => queue.first,
-    );
+    final data = Get.find<ClinicData>();
+    final queue =
+        live ? data.queue.toList() : DemoClinicData.instance.entries();
+    final appointments = live ? data.appointments.toList() : const [];
+    final dashboard = data.dashboard;
+    int metric(List<String> path, int fallback) {
+      dynamic value = dashboard;
+      for (final key in path) {
+        if (value is Map) {
+          value = value[key];
+        } else {
+          return fallback;
+        }
+      }
+      return value is num ? value.toInt() : fallback;
+    }
+
+    final waitingCount = queue
+        .where((e) =>
+            e.status == QueueStatus.waiting ||
+            e.status == QueueStatus.called ||
+            e.status == QueueStatus.skipped,)
+        .length;
+    final servingCount =
+        queue.where((e) => e.status == QueueStatus.serving).length;
+    final completedCount = live
+        ? appointments
+            .where((a) => a.status == AppointmentStatus.completed)
+            .length
+        : 15;
+    final next = queue.isEmpty
+        ? null
+        : queue.firstWhere(
+            (entry) => entry.status == QueueStatus.called,
+            orElse: () => queue.first,
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(title: 'today'.tr, subtitle: 'demo_note'.tr),
+        SectionHeader(
+            title: 'today'.tr,
+            subtitle: live
+                ? (data.online.value
+                    ? 'Live clinic data'
+                    : 'Offline — last known data')
+                : 'demo_note'.tr,),
         const SizedBox(height: Space.lg),
         Row(
           children: [
             Expanded(
               child: MetricCard(
                 label: 'appointments'.tr,
-                value: '24',
+                value: live
+                    ? '${metric([
+                            'appointments',
+                            'total',
+                          ], appointments.length,)}'
+                    : '24',
                 icon: Icons.calendar_month_rounded,
               ),
             ),
@@ -41,7 +96,7 @@ class DashboardScreen extends StatelessWidget {
             Expanded(
               child: MetricCard(
                 label: 'waiting'.tr,
-                value: '6',
+                value: live ? '$waitingCount' : '6',
                 icon: Icons.hourglass_top_rounded,
                 accent: ClinicColors.blue,
                 soft: ClinicColors.blueSoft,
@@ -55,7 +110,7 @@ class DashboardScreen extends StatelessWidget {
             Expanded(
               child: MetricCard(
                 label: 'in_consultation'.tr,
-                value: '3',
+                value: live ? '$servingCount' : '3',
                 icon: Icons.medical_services_rounded,
                 accent: ClinicColors.amber,
                 soft: ClinicColors.amberSoft,
@@ -65,7 +120,7 @@ class DashboardScreen extends StatelessWidget {
             Expanded(
               child: MetricCard(
                 label: 'completed'.tr,
-                value: '15',
+                value: '$completedCount',
                 icon: Icons.task_alt_rounded,
                 accent: ClinicColors.green,
                 soft: ClinicColors.greenSoft,
@@ -80,7 +135,10 @@ class DashboardScreen extends StatelessWidget {
               Expanded(
                 child: MetricCard(
                   label: 'revenue_today'.tr,
-                  value: formatMoney(1845000),
+                  value: formatMoney(live
+                      ? metric(
+                          ['revenue', 'netMinor'], metric(['revenueMinor'], 0),)
+                      : 1845000,),
                   icon: Icons.payments_rounded,
                   accent: ClinicColors.violet,
                   soft: ClinicColors.violetSoft,
@@ -90,7 +148,15 @@ class DashboardScreen extends StatelessWidget {
               Expanded(
                 child: MetricCard(
                   label: 'outstanding'.tr,
-                  value: formatMoney(326000),
+                  value: formatMoney(live
+                      ? metric(
+                          ['outstandingMinor'],
+                          data.invoices.fold<int>(
+                              0,
+                              (sum, i) =>
+                                  sum +
+                                  (i.balanceMinor > 0 ? i.balanceMinor : 0),),)
+                      : 326000,),
                   icon: Icons.account_balance_wallet_rounded,
                   accent: ClinicColors.red,
                   soft: ClinicColors.redSoft,
@@ -101,9 +167,8 @@ class DashboardScreen extends StatelessWidget {
         ],
         const SizedBox(height: Space.xl),
         PremiumCard(
-          onTap: role.canQueueManage
-              ? () => shell.goToTab(ShellTab.queue)
-              : null,
+          onTap:
+              role.canQueueManage ? () => shell.goToTab(ShellTab.queue) : null,
           child: Row(
             children: [
               Container(
@@ -126,7 +191,9 @@ class DashboardScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${'next_token'.tr} ${next.token}',
+                      next == null
+                          ? 'No one in queue'
+                          : '${'next_token'.tr} ${next.token}',
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -135,7 +202,9 @@ class DashboardScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${next.practitionerName} · ${next.room}',
+                      next == null
+                          ? 'Check in a patient to start the queue'
+                          : '${next.practitionerName} · ${next.room}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall,
@@ -143,7 +212,7 @@ class DashboardScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              StatusChip.queue(next.status),
+              if (next != null) StatusChip.queue(next.status),
             ],
           ),
         ),
@@ -181,9 +250,11 @@ class DashboardScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: Space.xl),
-        const SectionHeader(
+        SectionHeader(
           title: 'Queue snapshot',
-          subtitle: 'Live sync arrives with Phase 9 WebSocket',
+          subtitle: live
+              ? 'Live WebSocket sync · ${data.queueConnection.value.name}'
+              : 'Demo queue snapshot',
         ),
         const SizedBox(height: Space.md),
         PremiumCard(

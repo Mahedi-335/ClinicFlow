@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../core/api/clinicflow_api_client.dart';
+import '../../core/session/clinic_data.dart';
+import '../../core/session/session.dart';
+
 /// Roles mirror backend separations: receptionist has no clinical or
 /// billing access, billing has no clinical access, nurse records vitals,
 /// doctor owns consultation/prescription. The demo role switcher exists
@@ -111,29 +115,78 @@ const _more = ShellDestination(
 );
 
 class ShellController extends GetxController {
+  ShellController() {
+    // Screens read ClinicData for live/demo branching. In tests and
+    // demo judgement flows nobody registered it, so default to an
+    // explicit demo session instead of crashing.
+    if (!Get.isRegistered<SessionController>()) {
+      final session = SessionController(config: const ApiConfig.demo());
+      Get.put(session, permanent: true);
+      Get.put(ClinicData(session), permanent: true);
+    }
+  }
+
   final role = ClinicRole.doctor.obs;
   final tabIndex = 0.obs;
   final locale = const Locale('en', 'US').obs;
 
-  List<ShellDestination> get destinations => switch (role.value) {
-    ClinicRole.doctor => const [_home, _patients, _queue, _consult, _more],
-    ClinicRole.receptionist => const [
-      _home,
-      _patients,
-      _appointments,
-      _queue,
-      _more,
-    ],
-    ClinicRole.nurse => const [_home, _patients, _queue, _diagnostics, _more],
-    ClinicRole.billing => const [_home, _billing, _patients, _reports, _more],
-    ClinicRole.administrator => const [
-      _home,
-      _appointments,
-      _queue,
-      _billing,
-      _more,
-    ],
-  };
+  SessionController? get session => Get.isRegistered<SessionController>()
+      ? Get.find<SessionController>()
+      : null;
+  bool get isLive => session?.isLive ?? false;
+
+  /// Live mode: role comes from the authenticated session.
+  void applySessionRole() {
+    final codes = session?.user?.roleCodes ?? const <String>{};
+    role.value = clinicRoleForCodes(codes);
+    tabIndex.value = 0;
+  }
+
+  bool can(String permission) => !isLive || (session?.can(permission) ?? false);
+  bool canAny(List<String> permissions) =>
+      !isLive || (session?.canAny(permissions) ?? false);
+
+  List<ShellDestination> get destinations {
+    if (isLive && session?.user != null) {
+      final permitted = <ShellDestination>[
+        _home,
+        if (can('patients.read')) _patients,
+        if (can('appointments.manage')) _appointments,
+        if (can('queue.manage')) _queue,
+        if (canAny(['encounters.create', 'encounters.read'])) _consult,
+        if (canAny([
+          'diagnostics.order',
+          'diagnostics.result.enter',
+          'diagnostics.result.authorize',
+        ]))
+          _diagnostics,
+        if (canAny(['billing.create', 'payments.record'])) _billing,
+        if (can('reports.read')) _reports,
+      ];
+      // Bottom bar stays readable: home + up to 3 work tabs + more.
+      // Remaining permitted sections live under More.
+      return [...permitted.take(4), _more];
+    }
+    return switch (role.value) {
+      ClinicRole.doctor => const [_home, _patients, _queue, _consult, _more],
+      ClinicRole.receptionist => const [
+          _home,
+          _patients,
+          _appointments,
+          _queue,
+          _more,
+        ],
+      ClinicRole.nurse => const [_home, _patients, _queue, _diagnostics, _more],
+      ClinicRole.billing => const [_home, _billing, _patients, _reports, _more],
+      ClinicRole.administrator => const [
+          _home,
+          _appointments,
+          _queue,
+          _billing,
+          _more,
+        ],
+    };
+  }
 
   ShellTab get currentTab =>
       destinations[tabIndex.value.clamp(0, destinations.length - 1)].tab;
@@ -151,11 +204,26 @@ class ShellController extends GetxController {
   }
 
   void toggleLanguage() {
-    locale.value = isBangla
-        ? const Locale('en', 'US')
-        : const Locale('bn', 'BD');
+    locale.value =
+        isBangla ? const Locale('en', 'US') : const Locale('bn', 'BD');
     Get.updateLocale(locale.value);
   }
 
   bool get isBangla => locale.value.languageCode == 'bn';
+}
+
+/// Maps backend role codes onto the Phase 8 role UI. Permissions,
+/// not this label, decide what is actually reachable in live mode.
+ClinicRole clinicRoleForCodes(Set<String> codes) {
+  if (codes.contains('doctor') || codes.contains('medical_director')) {
+    return ClinicRole.doctor;
+  }
+  if (codes.contains('receptionist')) return ClinicRole.receptionist;
+  if (codes.contains('nurse') ||
+      codes.contains('diagnostic_technician') ||
+      codes.contains('lab_reviewer')) {
+    return ClinicRole.nurse;
+  }
+  if (codes.contains('billing_officer')) return ClinicRole.billing;
+  return ClinicRole.administrator;
 }

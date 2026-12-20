@@ -3,7 +3,9 @@ import 'package:get/get.dart';
 
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
+import '../../core/api/clinicflow_api_client.dart';
 import '../../core/repositories/repositories.dart';
+import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
@@ -17,8 +19,178 @@ class DoctorWorkspaceScreen extends StatefulWidget {
 class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
   final _weight = TextEditingController(text: '72');
   final _height = TextEditingController(text: '168');
+  final _complaint = TextEditingController();
+  final _symptoms = TextEditingController();
+  final _examination = TextEditingController();
+  final _assessment = TextEditingController();
+  final _carePlan = TextEditingController();
+  final _systolic = TextEditingController();
+  final _diastolic = TextEditingController();
+  final _pulse = TextEditingController();
+  final _spo2 = TextEditingController();
   bool _signed = false;
   bool _amended = false;
+  String? _encounterId;
+  int _noteVersion = 1;
+  bool _busy = false;
+
+  ClinicData get _data => Get.find<ClinicData>();
+
+  QueueEntry? get _serving {
+    final serving =
+        _data.queue.where((e) => e.status == QueueStatus.serving).toList();
+    if (serving.isNotEmpty) return serving.first;
+    final called =
+        _data.queue.where((e) => e.status == QueueStatus.called).toList();
+    return called.isEmpty ? null : called.first;
+  }
+
+  Patient? get _livePatient {
+    final entry = _serving;
+    if (entry == null) {
+      return _data.patients.isEmpty ? null : _data.patients.first;
+    }
+    for (final patient in _data.patients) {
+      if (patient.id == entry.patientId || patient.name == entry.patientName) {
+        return patient;
+      }
+    }
+    return Patient(
+      id: entry.patientId,
+      patientNumber: '',
+      name: entry.patientName,
+      phone: '',
+      ageLabel: '',
+      sex: '',
+    );
+  }
+
+  Map<String, dynamic> get _noteContent => {
+        if (_complaint.text.trim().isNotEmpty)
+          'chiefComplaint': _complaint.text.trim(),
+        if (_symptoms.text.trim().isNotEmpty)
+          'historyOfPresentIllness': _symptoms.text.trim(),
+        if (_examination.text.trim().isNotEmpty)
+          'examination': _examination.text.trim(),
+        if (_assessment.text.trim().isNotEmpty)
+          'assessment': _assessment.text.trim(),
+        if (_carePlan.text.trim().isNotEmpty) 'carePlan': _carePlan.text.trim(),
+      };
+
+  void _saveLocalDraft() {
+    if (_data.isLive) {
+      _data.drafts.save('clinical-note', {
+        'encounterId': _encounterId,
+        'content': _noteContent,
+      });
+    }
+  }
+
+  Future<String?> _ensureEncounter() async {
+    if (_encounterId != null) return _encounterId;
+    final entry = _serving;
+    if (entry == null) {
+      showClinicSnack(
+          'Call a patient from the queue first, then start consultation.',);
+      return null;
+    }
+    try {
+      final encounter = await _data.repositories.startEncounter(
+        queueEntryId: entry.id,
+        chiefComplaint:
+            _complaint.text.trim().isEmpty ? null : _complaint.text.trim(),
+      );
+      _encounterId = '${encounter['id'] ?? ''}';
+      final note = encounter['note'];
+      if (note is Map && note['version'] is num) {
+        _noteVersion = (note['version'] as num).toInt();
+      }
+      await _data.refreshQueue();
+      await _data.refreshAppointments();
+      if (mounted) setState(() {});
+      showClinicSnack('Consultation started for ${entry.patientName}.');
+      return _encounterId;
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+      return null;
+    }
+  }
+
+  Future<void> _saveVitals() async {
+    final encounterId = await _ensureEncounter();
+    if (encounterId == null) return;
+    final vitals = <String, dynamic>{
+      if (int.tryParse(_systolic.text) != null)
+        'systolicBp': int.parse(_systolic.text),
+      if (int.tryParse(_diastolic.text) != null)
+        'diastolicBp': int.parse(_diastolic.text),
+      if (int.tryParse(_pulse.text) != null) 'pulseBpm': int.parse(_pulse.text),
+      if (double.tryParse(_spo2.text) != null)
+        'spo2Percent': double.parse(_spo2.text),
+      if (double.tryParse(_weight.text) != null)
+        'weightKg': double.parse(_weight.text),
+      if (double.tryParse(_height.text) != null)
+        'heightCm': double.parse(_height.text),
+    };
+    if (vitals.isEmpty) {
+      showClinicSnack('Enter at least one vital sign.');
+      return;
+    }
+    try {
+      await _data.repositories.recordVitals(encounterId, vitals);
+      showClinicSnack('Vital signs recorded.');
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+    }
+  }
+
+  Future<void> _signNote() async {
+    if (!_data.isLive) {
+      setState(() => _signed = true);
+      showClinicSnack('Note signed and locked (demo).');
+      return;
+    }
+    final encounterId = await _ensureEncounter();
+    if (encounterId == null) return;
+    setState(() => _busy = true);
+    try {
+      final draft = await _data.repositories.saveNoteDraft(
+        encounterId,
+        version: _noteVersion,
+        content: _noteContent,
+      );
+      if (draft['version'] is num) {
+        _noteVersion = (draft['version'] as num).toInt();
+      }
+      await _data.repositories.signNote(encounterId);
+      await _data.drafts.clear('clinical-note');
+      if (mounted) setState(() => _signed = true);
+      showClinicSnack('Note signed and locked.');
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _amendNote() async {
+    if (!_data.isLive || _encounterId == null) {
+      setState(() => _amended = true);
+      showClinicSnack('Amendment created. Signed original preserved (demo).');
+      return;
+    }
+    try {
+      await _data.repositories.amendNote(
+        _encounterId!,
+        reason: 'Correction from doctor workspace',
+        content: _noteContent,
+      );
+      if (mounted) setState(() => _amended = true);
+      showClinicSnack('Amendment created. Signed original preserved.');
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+    }
+  }
 
   @override
   void dispose() {
@@ -38,15 +210,34 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
   @override
   Widget build(BuildContext context) {
     final role = Get.find<ShellController>().role.value;
+    final shell = Get.find<ShellController>();
+    if (_data.isLive) {
+      if (!shell.canAny(['encounters.read', 'encounters.create'])) {
+        return StateView.permission();
+      }
+      return Obx(() => _body(context, role));
+    }
     if (!role.canClinical) return StateView.permission();
-    final patient = DemoClinicData.instance.search('').first;
+    return _body(context, role);
+  }
+
+  Widget _body(BuildContext context, ClinicRole role) {
+    final patient =
+        _data.isLive ? _livePatient : DemoClinicData.instance.search('').first;
+    if (patient == null) {
+      return StateView.empty(title: 'No patient in consultation');
+    }
     final bmi = _bmi;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(
           title: 'Doctor workspace',
-          subtitle: 'Token A-014 · Room 3 · encounter in progress',
+          subtitle: _data.isLive
+              ? (_serving == null
+                  ? 'Waiting for next patient'
+                  : 'Token ${_serving!.token} · ${_serving!.room} · ${_encounterId == null ? 'ready to start' : 'encounter in progress'}')
+              : 'Token A-014 · Room 3 · encounter in progress',
         ),
         const SizedBox(height: Space.lg),
         PremiumCard(
@@ -82,43 +273,49 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
           ),
         ),
         const SizedBox(height: Space.md),
-        Container(
-          padding: const EdgeInsets.all(Space.lg),
-          decoration: BoxDecoration(
-            color: ClinicColors.redSoft,
-            borderRadius: BorderRadius.circular(Radii.inner),
-            border: Border.all(color: ClinicColors.red.withValues(alpha: 0.35)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.warning_rounded, color: ClinicColors.red),
-              const SizedBox(width: Space.sm),
-              Expanded(
-                child: Text(
-                  'Allergy: ${patient.allergies.join(', ')} — check before prescribing',
-                  style: const TextStyle(
-                    color: ClinicColors.red,
-                    fontWeight: FontWeight.w800,
+        if (patient.allergies.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.all(Space.lg),
+            decoration: BoxDecoration(
+              color: ClinicColors.redSoft,
+              borderRadius: BorderRadius.circular(Radii.inner),
+              border:
+                  Border.all(color: ClinicColors.red.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.warning_rounded, color: ClinicColors.red),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: Text(
+                    'Allergy: ${patient.allergies.join(', ')} — check before prescribing',
+                    style: const TextStyle(
+                      color: ClinicColors.red,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         const SizedBox(height: Space.xl),
         const SectionHeader(title: 'Chief complaint & history'),
         const SizedBox(height: Space.md),
-        const TextField(
+        TextField(
+          controller: _complaint,
+          onChanged: (_) => _saveLocalDraft(),
           maxLines: 2,
-          decoration: InputDecoration(
+          decoration: const InputDecoration(
             labelText: 'Chief complaint',
             hintText: 'Weakness and frequent urination for 2 weeks',
           ),
         ),
         const SizedBox(height: Space.md),
-        const TextField(
+        TextField(
+          controller: _symptoms,
+          onChanged: (_) => _saveLocalDraft(),
           maxLines: 3,
-          decoration: InputDecoration(
+          decoration: const InputDecoration(
             labelText: 'Symptoms & history',
             hintText: 'What the patient reports, in their words',
           ),
@@ -131,10 +328,11 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
         const SizedBox(height: Space.md),
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: TextField(
+                controller: _systolic,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: 'BP systolic',
                   hintText: '128',
                   suffixText: 'mmHg',
@@ -142,10 +340,11 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
               ),
             ),
             const SizedBox(width: Space.md),
-            const Expanded(
+            Expanded(
               child: TextField(
+                controller: _diastolic,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: 'BP diastolic',
                   hintText: '82',
                   suffixText: 'mmHg',
@@ -157,10 +356,11 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
         const SizedBox(height: Space.md),
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: TextField(
+                controller: _pulse,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: 'Pulse',
                   hintText: '78',
                   suffixText: '/min',
@@ -168,10 +368,11 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
               ),
             ),
             const SizedBox(width: Space.md),
-            const Expanded(
+            Expanded(
               child: TextField(
+                controller: _spo2,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: 'SpO₂',
                   hintText: '98',
                   suffixText: '%',
@@ -230,10 +431,10 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
                   label: bmi < 18.5
                       ? 'Underweight'
                       : bmi < 25
-                      ? 'Healthy range'
-                      : bmi < 30
-                      ? 'Overweight'
-                      : 'Obese range',
+                          ? 'Healthy range'
+                          : bmi < 30
+                              ? 'Overweight'
+                              : 'Obese range',
                   icon: Icons.info_rounded,
                   color: ClinicColors.blue,
                   soft: ClinicColors.blueSoft,
@@ -242,21 +443,52 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
           ),
         ),
         const SizedBox(height: Space.xl),
+        if (_data.isLive) ...[
+          const SizedBox(height: Space.md),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _encounterId == null ? _ensureEncounter : null,
+                  icon: const Icon(Icons.play_circle_rounded),
+                  label: Text(_encounterId == null
+                      ? 'Start consultation'
+                      : 'Consultation started',),
+                ),
+              ),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _saveVitals,
+                  icon: const Icon(Icons.monitor_heart_rounded),
+                  label: const Text('Save vitals'),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: Space.xl),
         const SectionHeader(title: 'Examination, assessment & care plan'),
         const SizedBox(height: Space.md),
-        const TextField(
+        TextField(
+          controller: _examination,
+          onChanged: (_) => _saveLocalDraft(),
           maxLines: 3,
-          decoration: InputDecoration(labelText: 'Examination findings'),
+          decoration: const InputDecoration(labelText: 'Examination findings'),
         ),
         const SizedBox(height: Space.md),
-        const TextField(
+        TextField(
+          controller: _assessment,
+          onChanged: (_) => _saveLocalDraft(),
           maxLines: 2,
-          decoration: InputDecoration(labelText: 'Assessment'),
+          decoration: const InputDecoration(labelText: 'Assessment'),
         ),
         const SizedBox(height: Space.md),
-        const TextField(
+        TextField(
+          controller: _carePlan,
+          onChanged: (_) => _saveLocalDraft(),
           maxLines: 2,
-          decoration: InputDecoration(
+          decoration: const InputDecoration(
             labelText: 'Care plan & follow-up advice',
             hintText: 'Review in 14 days with fasting glucose report',
           ),
@@ -274,9 +506,11 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
                 child: Text(
                   _signed
                       ? (_amended
-                            ? 'Signed note amended · version 2, original preserved'
-                            : 'Note signed · version 1 locked')
-                      : 'Draft note · autosave in live app',
+                          ? 'Signed note amended · version 2, original preserved'
+                          : 'Note signed · version 1 locked')
+                      : _data.isLive
+                          ? 'Draft note · autosaved on this device'
+                          : 'Draft note · demo',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
@@ -288,29 +522,26 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
           PrimaryButton(
             label: 'Sign & finalize note',
             icon: Icons.draw_rounded,
-            onPressed: role.canPrescribe
-                ? () {
-                    setState(() => _signed = true);
-                    showClinicSnack('Note signed and locked (demo).');
-                  }
-                : null,
+            onPressed: _busy
+                ? null
+                : (role.canPrescribe ||
+                        Get.find<ShellController>().can('encounters.finalize')
+                    ? _signNote
+                    : null),
           )
         else
           OutlinedButton.icon(
-            onPressed: () {
-              setState(() => _amended = true);
-              showClinicSnack(
-                'Amendment created. Signed original preserved (demo).',
-              );
-            },
+            onPressed: _amendNote,
             icon: const Icon(Icons.history_rounded),
             label: const Text('Amend signed note'),
           ),
         const SizedBox(height: Space.md),
         if (role.canPrescribe)
           OutlinedButton.icon(
-            onPressed: () =>
-                Get.to<void>(() => const PrescriptionBuilderScreen()),
+            onPressed: () => Get.to<void>(() => PrescriptionBuilderScreen(
+                  encounterId: _encounterId,
+                  patient: patient,
+                ),),
             icon: const Icon(Icons.medication_rounded),
             label: const Text('Open prescription builder'),
           ),
@@ -320,7 +551,9 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
 }
 
 class PrescriptionBuilderScreen extends StatefulWidget {
-  const PrescriptionBuilderScreen({super.key});
+  const PrescriptionBuilderScreen({super.key, this.encounterId, this.patient});
+  final String? encounterId;
+  final Patient? patient;
 
   @override
   State<PrescriptionBuilderScreen> createState() =>
@@ -328,8 +561,91 @@ class PrescriptionBuilderScreen extends StatefulWidget {
 }
 
 class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
-  late List<MedicationItem> _items = DemoClinicData.instance
-      .draftPrescription();
+  late List<MedicationItem> _items = Get.find<ClinicData>().isLive
+      ? <MedicationItem>[]
+      : DemoClinicData.instance.draftPrescription();
+  String? _prescriptionId;
+  String? _prescriptionNumber;
+  bool _busy = false;
+
+  ClinicData get _data => Get.find<ClinicData>();
+
+  Future<void> _signLive() async {
+    if (widget.encounterId == null) {
+      showClinicSnack(
+          'Start the consultation first, then sign the prescription.',);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      Map<String, dynamic> created;
+      try {
+        created = await _data.repositories.createPrescription(
+          encounterId: widget.encounterId!,
+          items: _items,
+          confirmAllergyWarning: _allergyConfirmed,
+        );
+      } on ApiException catch (e) {
+        if (!e.isAllergyWarning || _allergyConfirmed) rethrow;
+        if (!mounted) return;
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Allergy warning'),
+            content: Text(e.message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Do not prescribe'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('I confirm — prescribe anyway'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true) return;
+        _allergyConfirmed = true;
+        created = await _data.repositories.createPrescription(
+          encounterId: widget.encounterId!,
+          items: _items,
+          confirmAllergyWarning: true,
+        );
+      }
+      _prescriptionId = '${created['id'] ?? ''}';
+      final signed = await _data.repositories.signPrescription(
+        _prescriptionId!,
+        confirmAllergyWarning: _allergyConfirmed,
+      );
+      _prescriptionNumber =
+          '${signed['prescriptionNumber'] ?? created['prescriptionNumber'] ?? ''}';
+      await _data.drafts.clear('prescription');
+      if (mounted) setState(() => _signed = true);
+      showClinicSnack(
+          'Prescription ${_prescriptionNumber!.isEmpty ? '' : '$_prescriptionNumber '}signed.',);
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _printData() async {
+    if (!_data.isLive || _prescriptionId == null) {
+      showClinicSnack('Print uses the signed prescription data.');
+      return;
+    }
+    try {
+      final data =
+          await _data.repositories.prescriptionPrintData(_prescriptionId!);
+      showClinicSnack(
+          'Print data ready: ${data['prescriptionNumber'] ?? _prescriptionNumber ?? ''}',);
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+    }
+  }
+
   final _medicine = TextEditingController();
   String _frequency = '1+0+1';
   int _duration = 7;
@@ -377,7 +693,9 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
   Widget build(BuildContext context) {
     return ClinicPage(
       title: 'Prescription builder',
-      subtitle: 'Mohammad Abdul Karim Chowdhury Rahman · P-000128',
+      subtitle: widget.patient == null
+          ? 'Mohammad Abdul Karim Chowdhury Rahman · P-000128'
+          : '${widget.patient!.name} · ${widget.patient!.patientNumber}',
       children: [
         Container(
           padding: const EdgeInsets.all(Space.lg),
@@ -386,14 +704,14 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
             borderRadius: BorderRadius.circular(Radii.inner),
             border: Border.all(color: ClinicColors.red.withValues(alpha: 0.35)),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(Icons.warning_rounded, color: ClinicColors.red),
-              SizedBox(width: Space.sm),
+              const Icon(Icons.warning_rounded, color: ClinicColors.red),
+              const SizedBox(width: Space.sm),
               Expanded(
                 child: Text(
-                  'Allergy: Penicillin. Matching medicines warn and need explicit confirmation.',
-                  style: TextStyle(
+                  'Allergy: ${(widget.patient?.allergies.isNotEmpty ?? false) ? widget.patient!.allergies.join(', ') : 'Penicillin'}. Matching medicines warn and need explicit confirmation.',
+                  style: const TextStyle(
                     color: ClinicColors.red,
                     fontWeight: FontWeight.w700,
                   ),
@@ -528,11 +846,15 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
           PrimaryButton(
             label: 'Sign prescription',
             icon: Icons.draw_rounded,
-            onPressed: _items.isEmpty
+            onPressed: _items.isEmpty || _busy
                 ? null
                 : () {
-                    setState(() => _signed = true);
-                    showClinicSnack('Prescription RX-000453 signed (demo).');
+                    if (_data.isLive) {
+                      _signLive();
+                    } else {
+                      setState(() => _signed = true);
+                      showClinicSnack('Prescription RX-000453 signed (demo).');
+                    }
                   },
           )
         else
@@ -540,9 +862,7 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => showClinicSnack(
-                    'Print uses the signed prescription data in Phase 9.',
-                  ),
+                  onPressed: _printData,
                   icon: const Icon(Icons.print_rounded),
                   label: const Text('Print'),
                 ),
@@ -550,8 +870,8 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
               const SizedBox(width: Space.md),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () =>
-                      showClinicSnack('Share sheet is wired in Phase 9.'),
+                  onPressed: () => showClinicSnack(
+                      'Use Print to share the signed prescription PDF from print data.',),
                   icon: const Icon(Icons.share_rounded),
                   label: const Text('Share'),
                 ),

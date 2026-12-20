@@ -198,16 +198,16 @@ ClinicFlow/
 
 ### Phase 9 — Application integration and role workflows (10)
 
-- [ ] Mobile API integration with secure token storage
-- [ ] Role-specific home and permission-filtered actions
-- [ ] Receptionist workflow: register, book, check-in, queue
-- [ ] Doctor workflow: call patient, consult, prescribe, follow-up
-- [ ] Nurse authorized clinical support workflow
-- [ ] Administrator operations and reports workflow
-- [ ] Live queue WebSocket synchronisation in app
-- [ ] Push notifications for queue, reminders, results
-- [ ] Unstable-network retry, draft saving, clear offline states
-- [ ] Real-phone end-to-end workflow test
+- [x] Mobile API integration with secure token storage
+- [x] Role-specific home and permission-filtered actions
+- [x] Receptionist workflow: register, book, check-in, queue
+- [x] Doctor workflow: call patient, consult, prescribe, follow-up
+- [x] Nurse authorized clinical support workflow
+- [x] Administrator operations and reports workflow
+- [x] Live queue WebSocket synchronisation in app
+- [ ] Push notifications for queue, reminders, results — in-app centre live; FCM needs Mahedi's Firebase project (google-services.json), not faked
+- [x] Unstable-network retry, draft saving, clear offline states
+- [ ] Real-phone end-to-end workflow test — API-level e2e 48/48 proven (scripts/e2e-phase9.mjs); phone run instructions in docs/app-integration.md
 
 ### Phase 10 — Hardening, backup, pilot release (12)
 
@@ -229,3 +229,5 @@ ClinicFlow/
 ## Current status
 
 Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are on `dev` (ed34b05, CI #4 green). Phase 4 patients, practitioners and scheduling setup are on `dev` (4a54bdf, CI #5 green). Phase 5 appointments and live queue are on `dev` (cd3d5f3, CI #6 green). Phase 6 consultation, prescription and diagnostics are built and locally proven. Phase 7 billing, notifications, reports and audit are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, and a real email/SMS/push provider remain open. Phase 8 premium Flutter application UI is built with clearly labelled demo data (repository interfaces ready for Phase 9 live API swap), widget tests and a rendered screenshot contact sheet at docs/app-screenshots/contact-sheet.png checked for overlaps.
+
+Phase 9 application integration is built: live API repositories, secure token storage, permission-filtered role workflows, queue WebSocket, offline drafts/cache and safe queued check-in/payment; plan 118/138. Push (Firebase) and real-phone test remain open honestly.

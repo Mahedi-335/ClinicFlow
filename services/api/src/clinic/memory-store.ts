@@ -48,12 +48,23 @@ import {
   type PrescriptionItemRecord,
   type PrescriptionRecord,
 } from "./store";
+import type { AuthStore } from "../auth/store";
 
 /** In-memory ClinicStore for unit tests / explicit local demos.
  *  Tenant scoping is enforced by organizationId filters, mirroring
  *  RLS. Facilities/departments/rooms and booked appointments can be
  *  seeded by tests. */
 export class MemoryClinicStore implements ClinicStore {
+  /**
+   * Phase 9 integration fix: in AUTH_STORE=memory demo mode the auth
+   * store owns organizations/facilities/departments/rooms created by
+   * register-organization and the facility wizard. Without sharing
+   * that registry, clinic services reported "facility not found" for
+   * facilities GET /facilities had just returned. PostgreSQL mode is
+   * unaffected (both stores read the same tables).
+   */
+  constructor(private readonly authStore?: AuthStore) {}
+
   patients: PatientRecord[] = [];
   contacts: PatientContactRecord[] = [];
   identifiers: PatientIdentifierRecord[] = [];
@@ -146,10 +157,23 @@ export class MemoryClinicStore implements ClinicStore {
   }
 
   async findFacility(organizationId: string, facilityId: string): Promise<FacilityRef | null> {
-    return (
+    const seeded =
       this.facilities.find((f) => f.organizationId === organizationId && f.id === facilityId) ??
-      null
-    );
+      null;
+    if (seeded) return seeded;
+    const facility = await this.authStore?.findFacility(organizationId, facilityId);
+    return facility
+      ? {
+          id: facility.id,
+          organizationId: facility.organizationId,
+          name: facility.name,
+          timezone: facility.timezone,
+          status: facility.status,
+          addressLine: facility.addressLine,
+          city: facility.city,
+          phone: facility.phone,
+        }
+      : null;
   }
 
   async departmentInFacility(
@@ -157,10 +181,18 @@ export class MemoryClinicStore implements ClinicStore {
     facilityId: string,
     departmentId: string,
   ): Promise<boolean> {
-    return this.departments.some(
-      (d) =>
-        d.organizationId === organizationId && d.facilityId === facilityId && d.id === departmentId,
-    );
+    if (
+      this.departments.some(
+        (d) =>
+          d.organizationId === organizationId &&
+          d.facilityId === facilityId &&
+          d.id === departmentId,
+      )
+    ) {
+      return true;
+    }
+    const departments = (await this.authStore?.listDepartments(organizationId)) ?? [];
+    return departments.some((d) => d.facilityId === facilityId && d.id === departmentId);
   }
 
   async roomInFacility(
@@ -169,9 +201,20 @@ export class MemoryClinicStore implements ClinicStore {
     roomId: string,
     departmentId?: string | null,
   ): Promise<boolean> {
-    return this.rooms.some(
+    if (
+      this.rooms.some(
+        (r) =>
+          r.organizationId === organizationId &&
+          r.facilityId === facilityId &&
+          r.id === roomId &&
+          (departmentId == null || r.departmentId === departmentId),
+      )
+    ) {
+      return true;
+    }
+    const rooms = (await this.authStore?.listRooms(organizationId)) ?? [];
+    return rooms.some(
       (r) =>
-        r.organizationId === organizationId &&
         r.facilityId === facilityId &&
         r.id === roomId &&
         (departmentId == null || r.departmentId === departmentId),
@@ -951,7 +994,17 @@ export class MemoryClinicStore implements ClinicStore {
 
   /* Phase 6: consultation, prescription, diagnostics */
   async findOrganization(organizationId: string): Promise<OrganizationRef | null> {
-    return this.organizations.find((o) => o.id === organizationId) ?? null;
+    const seeded = this.organizations.find((o) => o.id === organizationId) ?? null;
+    if (seeded) return seeded;
+    const org = await this.authStore?.findOrganizationById(organizationId);
+    return org
+      ? {
+          id: org.id,
+          name: org.name,
+          timezone: org.timezone,
+          defaultCurrency: org.defaultCurrency,
+        }
+      : null;
   }
 
   async createEncounter(encounter: EncounterRecord): Promise<void> {

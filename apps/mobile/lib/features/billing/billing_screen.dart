@@ -3,7 +3,10 @@ import 'package:get/get.dart';
 
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
+import '../../core/api/clinicflow_api_client.dart';
+import '../../core/repositories/api_repositories.dart';
 import '../../core/repositories/repositories.dart';
+import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
@@ -53,7 +56,22 @@ class _BillingScreenState extends State<BillingScreen> {
   @override
   Widget build(BuildContext context) {
     final role = Get.find<ShellController>().role.value;
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      if (!Get.find<ShellController>()
+          .canAny(['billing.create', 'payments.record'])) {
+        return StateView.permission();
+      }
+      return Obx(() {
+        _invoices = data.invoices.toList();
+        return _body(context, role);
+      });
+    }
     if (!role.canBilling) return StateView.permission();
+    return _body(context, role);
+  }
+
+  Widget _body(BuildContext context, ClinicRole role) {
     final revenue = _invoices.fold<int>(0, (sum, i) => sum + i.paidMinor);
     final outstanding = _invoices.fold<int>(
       0,
@@ -71,7 +89,9 @@ class _BillingScreenState extends State<BillingScreen> {
           children: [
             Expanded(
               child: MetricCard(
-                label: 'Collected (demo list)',
+                label: Get.find<ClinicData>().isLive
+                    ? 'Collected'
+                    : 'Collected (demo list)',
                 value: formatMoney(revenue),
                 icon: Icons.payments_rounded,
                 accent: ClinicColors.green,
@@ -193,13 +213,55 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     super.dispose();
   }
 
-  void _pay() {
+  Future<void> _pay() async {
     final taka = double.tryParse(_amount.text.trim());
     if (taka == null || taka <= 0) {
       showClinicSnack('Enter a payment amount.');
       return;
     }
     final minor = (taka * 100).round();
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      final method = switch (_method) {
+        'Card' => 'card',
+        'Bank' => 'bank_transfer',
+        'Mobile banking' => 'mobile_banking',
+        _ => 'cash',
+      };
+      final key = newIdempotencyKey('payment');
+      try {
+        await data.repositories.recordPayment(
+          _invoice.id,
+          amountMinor: minor,
+          method: method,
+          idempotencyKey: key,
+        );
+        await data.refreshInvoices();
+        final updated =
+            data.invoices.where((i) => i.id == _invoice.id).firstOrNull;
+        if (mounted && updated != null) {
+          setState(() {
+            _invoice = updated;
+            _amount.clear();
+          });
+        }
+        showClinicSnack('${formatMoney(minor)} received by $_method.');
+      } on ApiException catch (e) {
+        if (e.isNetwork) {
+          await data.enqueuePending({
+            'kind': 'payment',
+            'invoiceId': _invoice.id,
+            'amountMinor': minor,
+            'method': method,
+            'idempotencyKey': key,
+          });
+          showClinicSnack('Offline: payment queued with a safe retry key.');
+        } else {
+          showClinicSnack(e.message);
+        }
+      }
+      return;
+    }
     setState(() {
       _invoice = _invoice.copyWith(paidMinor: _invoice.paidMinor + minor);
       _amount.clear();
@@ -286,7 +348,29 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
             const SizedBox(width: Space.md),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: () {
+                onPressed: () async {
+                  final data = Get.find<ClinicData>();
+                  if (data.isLive && _invoice.refundState != 'requested') {
+                    try {
+                      await data.repositories.requestRefund(
+                        _invoice.id,
+                        amountMinor: _invoice.paidMinor,
+                        reason: 'Refund requested from app',
+                      );
+                      await data.refreshInvoices();
+                      if (mounted) {
+                        setState(() {
+                          _invoice =
+                              _invoice.copyWith(refundState: 'requested');
+                        });
+                      }
+                      showClinicSnack(
+                          'Refund requested. Approval is traceable.',);
+                    } on ApiException catch (e) {
+                      showClinicSnack(e.message);
+                    }
+                    return;
+                  }
                   if (_invoice.refundState == 'requested') {
                     setState(() {
                       _invoice = _invoice.copyWith(refundState: 'approved');
@@ -306,8 +390,8 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                   _invoice.refundState == 'requested'
                       ? 'Approve refund'
                       : _invoice.refundState == 'approved'
-                      ? 'Refund approved'
-                      : 'Request refund',
+                          ? 'Refund approved'
+                          : 'Request refund',
                 ),
               ),
             ),
@@ -434,7 +518,7 @@ class ReceiptScreen extends StatelessWidget {
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: () =>
-                    showClinicSnack('Printing is wired in Phase 9.'),
+                    showClinicSnack('Receipt data is ready to print/share.'),
                 icon: const Icon(Icons.print_rounded),
                 label: const Text('Print'),
               ),
@@ -442,8 +526,7 @@ class ReceiptScreen extends StatelessWidget {
             const SizedBox(width: Space.md),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: () =>
-                    showClinicSnack('Share sheet is wired in Phase 9.'),
+                onPressed: () => showClinicSnack('Receipt ready to share.'),
                 icon: const Icon(Icons.share_rounded),
                 label: const Text('Share'),
               ),

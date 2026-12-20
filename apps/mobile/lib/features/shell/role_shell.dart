@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../app/theme.dart';
+import '../../core/api/queue_socket.dart';
+import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../appointments/appointments_screen.dart';
 import '../billing/billing_screen.dart';
@@ -34,6 +36,10 @@ class RoleShell extends GetView<ShellController> {
       final destinations = controller.destinations;
       final index = controller.tabIndex.value.clamp(0, destinations.length - 1);
       final role = controller.role.value;
+      final session = controller.session;
+      final live = controller.isLive && session?.user != null;
+      final data =
+          Get.isRegistered<ClinicData>() ? Get.find<ClinicData>() : null;
       return Scaffold(
         body: SafeArea(
           child: ListView(
@@ -41,53 +47,107 @@ class RoleShell extends GetView<ShellController> {
             children: [
               GradientHeader(
                 title: 'ClinicFlow',
-                subtitle: '${role.label} · ${role.focus}',
-                trailing: const DemoBadge(),
-                child: Wrap(
-                  spacing: Space.sm,
-                  runSpacing: Space.sm,
-                  children: [
-                    for (final candidate in ClinicRole.values)
-                      Semantics(
-                        button: true,
-                        selected: candidate == role,
-                        label: 'View as ${candidate.label}',
-                        child: Material(
-                          color: candidate == role
-                              ? Colors.white
-                              : Colors.white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(Radii.pill),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(Radii.pill),
-                            onTap: () => controller.selectRole(candidate),
-                            child: Container(
-                              constraints: const BoxConstraints(minHeight: 40),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(Radii.pill),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.35),
+                subtitle: live
+                    ? '${session!.user!.displayName} · ${role.label}'
+                    : '${role.label} · ${role.focus}',
+                trailing: live ? null : const DemoBadge(),
+                child: live
+                    ? Wrap(
+                        spacing: Space.sm,
+                        runSpacing: Space.sm,
+                        children: [
+                          if (session!.facilities.length > 1)
+                            for (final facility in session.facilities)
+                              ChoiceChip(
+                                label: Text(facility.name),
+                                selected: session.facilityId == facility.id,
+                                onSelected: (_) async {
+                                  await session.selectFacility(facility.id);
+                                  controller.applySessionRole();
+                                  await data?.loadAll();
+                                },
+                              )
+                          else if (session.facilities.isNotEmpty)
+                            Chip(
+                              avatar: const Icon(Icons.local_hospital_rounded,
+                                  size: 18,),
+                              label: Text(session.facilities.first.name),
+                            ),
+                          Obx(() => Chip(
+                                avatar: Icon(
+                                  (data?.online.value ?? true)
+                                      ? Icons.cloud_done_rounded
+                                      : Icons.cloud_off_rounded,
+                                  size: 18,
                                 ),
-                              ),
-                              child: Text(
-                                candidate.label,
-                                style: TextStyle(
-                                  color: candidate == role
-                                      ? ClinicColors.navy
-                                      : Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12.5,
+                                label: Text((data?.online.value ?? true)
+                                    ? 'Online'
+                                    : 'Offline — showing last data',),
+                              ),),
+                          Obx(() => Chip(
+                                avatar:
+                                    const Icon(Icons.sync_rounded, size: 18),
+                                label: Text(
+                                    'Queue ${(data?.queueConnection.value ?? QueueConnection.disconnected).name}',),
+                              ),),
+                          if ((data?.pendingCount.value ?? 0) > 0)
+                            Chip(
+                              avatar:
+                                  const Icon(Icons.schedule_rounded, size: 18),
+                              label:
+                                  Text('${data!.pendingCount.value} pending'),
+                            ),
+                        ],
+                      )
+                    : Wrap(
+                        spacing: Space.sm,
+                        runSpacing: Space.sm,
+                        children: [
+                          for (final candidate in ClinicRole.values)
+                            Semantics(
+                              button: true,
+                              selected: candidate == role,
+                              label: 'View as ${candidate.label}',
+                              child: Material(
+                                color: candidate == role
+                                    ? Colors.white
+                                    : Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(Radii.pill),
+                                child: InkWell(
+                                  borderRadius:
+                                      BorderRadius.circular(Radii.pill),
+                                  onTap: () => controller.selectRole(candidate),
+                                  child: Container(
+                                    constraints:
+                                        const BoxConstraints(minHeight: 40),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius:
+                                          BorderRadius.circular(Radii.pill),
+                                      border: Border.all(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      candidate.label,
+                                      style: TextStyle(
+                                        color: candidate == role
+                                            ? ClinicColors.navy
+                                            : Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
+                        ],
                       ),
-                  ],
-                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(

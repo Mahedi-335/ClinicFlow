@@ -26,6 +26,8 @@ class Patient {
     this.allergies = const [],
     this.conditions = const [],
     this.emergencyContact,
+    this.version = 1,
+    this.dateOfBirth,
   });
 
   final String id;
@@ -38,6 +40,8 @@ class Patient {
   final List<String> allergies;
   final List<String> conditions;
   final String? emergencyContact;
+  final int version;
+  final String? dateOfBirth;
 
   String get initials {
     final parts = name.trim().split(RegExp(r'\s+'));
@@ -58,6 +62,10 @@ class Appointment {
     required this.status,
     this.token,
     this.reasonCategory = 'General consultation',
+    this.patientId = '',
+    this.practitionerId = '',
+    this.facilityId = '',
+    this.startsAt,
   });
 
   final String id;
@@ -69,6 +77,10 @@ class Appointment {
   final AppointmentStatus status;
   final String? token;
   final String reasonCategory;
+  final String patientId;
+  final String practitionerId;
+  final String facilityId;
+  final DateTime? startsAt;
 
   Appointment copyWith({AppointmentStatus? status, String? timeLabel}) {
     return Appointment(
@@ -81,6 +93,10 @@ class Appointment {
       status: status ?? this.status,
       token: token,
       reasonCategory: reasonCategory,
+      patientId: patientId,
+      practitionerId: practitionerId,
+      facilityId: facilityId,
+      startsAt: startsAt,
     );
   }
 }
@@ -95,6 +111,9 @@ class QueueEntry {
     required this.status,
     this.recallCount = 0,
     this.priority = false,
+    this.queueId = '',
+    this.appointmentId = '',
+    this.patientId = '',
   });
 
   final String id;
@@ -105,6 +124,9 @@ class QueueEntry {
   final QueueStatus status;
   final int recallCount;
   final bool priority;
+  final String queueId;
+  final String appointmentId;
+  final String patientId;
 
   QueueEntry copyWith({QueueStatus? status, int? recallCount}) {
     return QueueEntry(
@@ -116,6 +138,9 @@ class QueueEntry {
       status: status ?? this.status,
       recallCount: recallCount ?? this.recallCount,
       priority: priority,
+      queueId: queueId,
+      appointmentId: appointmentId,
+      patientId: patientId,
     );
   }
 }
@@ -172,6 +197,10 @@ class DiagnosticOrder {
     this.unit,
     this.flag,
     this.enteredBy,
+    this.orderId = '',
+    this.itemId = '',
+    this.resultId,
+    this.patientId = '',
   });
 
   final String id;
@@ -186,6 +215,10 @@ class DiagnosticOrder {
   /// normal | high | low | critical
   final String? flag;
   final String? enteredBy;
+  final String orderId;
+  final String itemId;
+  final String? resultId;
+  final String patientId;
 
   DiagnosticOrder copyWith({
     String? status,
@@ -203,6 +236,10 @@ class DiagnosticOrder {
       unit: unit ?? this.unit,
       flag: flag ?? this.flag,
       enteredBy: enteredBy ?? this.enteredBy,
+      orderId: orderId,
+      itemId: itemId,
+      resultId: resultId,
+      patientId: patientId,
     );
   }
 }
@@ -223,6 +260,9 @@ class Invoice {
     required this.taxMinor,
     required this.paidMinor,
     this.refundState,
+    this.status = 'issued',
+    this.patientId = '',
+    this.currency = 'BDT',
   });
 
   final String id;
@@ -235,6 +275,9 @@ class Invoice {
 
   /// null | requested | approved | rejected
   final String? refundState;
+  final String status;
+  final String patientId;
+  final String currency;
 
   int get subtotalMinor =>
       lines.fold<int>(0, (sum, line) => sum + line.amountMinor);
@@ -251,6 +294,9 @@ class Invoice {
       taxMinor: taxMinor,
       paidMinor: paidMinor ?? this.paidMinor,
       refundState: refundState ?? this.refundState,
+      status: status,
+      patientId: patientId,
+      currency: currency,
     );
   }
 }

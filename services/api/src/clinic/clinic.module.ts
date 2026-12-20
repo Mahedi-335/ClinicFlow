@@ -4,6 +4,7 @@ import { AuthModule } from "../auth/auth.module";
 import { DATABASE_POOL } from "../db/database.module";
 import { pgPoolAdapter } from "../auth/pg-store";
 import { AuthService } from "../auth/auth.service";
+import { AUTH_STORE, type AuthStore } from "../auth/store";
 import { AppointmentsController } from "./appointments.controller";
 import { BillingController } from "./billing.controller";
 import { BillingService } from "./billing.service";
@@ -71,12 +72,12 @@ function unavailableStore(): ClinicStore {
   providers: [
     {
       provide: CLINIC_STORE,
-      useFactory: (pool: Pool | null): ClinicStore => {
+      useFactory: (pool: Pool | null, authStore: AuthStore): ClinicStore => {
         if (pool) return new PgClinicStore(pgPoolAdapter(pool));
-        if (process.env.AUTH_STORE === "memory") return new MemoryClinicStore();
+        if (process.env.AUTH_STORE === "memory") return new MemoryClinicStore(authStore);
         return unavailableStore();
       },
-      inject: [DATABASE_POOL],
+      inject: [DATABASE_POOL, AUTH_STORE],
     },
     {
       provide: DOCUMENT_STORAGE,

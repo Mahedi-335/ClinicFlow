@@ -3,7 +3,9 @@ import 'package:get/get.dart';
 
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
+import '../../core/api/clinicflow_api_client.dart';
 import '../../core/repositories/repositories.dart';
+import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
@@ -20,7 +22,14 @@ class _PatientsScreenState extends State<PatientsScreen> {
   @override
   Widget build(BuildContext context) {
     final role = Get.find<ShellController>().role.value;
-    final patients = DemoClinicData.instance.search(_query);
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      return Obx(() => _body(context, role, data.patients.toList()));
+    }
+    return _body(context, role, DemoClinicData.instance.search(_query));
+  }
+
+  Widget _body(BuildContext context, ClinicRole role, List<Patient> patients) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -31,7 +40,11 @@ class _PatientsScreenState extends State<PatientsScreen> {
         const SizedBox(height: Space.lg),
         SearchField(
           hint: 'search_patients'.tr,
-          onChanged: (value) => setState(() => _query = value),
+          onChanged: (value) {
+            setState(() => _query = value);
+            final data = Get.find<ClinicData>();
+            if (data.isLive) data.searchPatients(value);
+          },
         ),
         const SizedBox(height: Space.lg),
         if (patients.isEmpty)
@@ -111,6 +124,33 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
   String _sex = 'Female';
 
   @override
+  void initState() {
+    super.initState();
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      data.drafts.load('patient-registration').then((draft) {
+        if (draft != null && mounted) {
+          setState(() {
+            _name.text = '${draft['name'] ?? ''}';
+            _phone.text = '${draft['phone'] ?? ''}';
+          });
+        }
+      });
+    }
+    void saveDraft() {
+      if (data.isLive) {
+        data.drafts.save('patient-registration', {
+          'name': _name.text,
+          'phone': _phone.text,
+        });
+      }
+    }
+
+    _name.addListener(saveDraft);
+    _phone.addListener(saveDraft);
+  }
+
+  @override
   void dispose() {
     _name.dispose();
     _phone.dispose();
@@ -119,6 +159,78 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final data = Get.find<ClinicData>();
+    if (data.isLive) {
+      Future<bool> confirmDuplicate(
+          List<Map<String, dynamic>> candidates,) async {
+        if (!mounted) return false;
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Possible duplicate patient'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'A similar patient already exists. ClinicFlow never '
+                  'merges records automatically.',
+                ),
+                const SizedBox(height: Space.lg),
+                for (final c in candidates)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${c['fullName'] ?? c['name'] ?? 'Patient'}'),
+                    subtitle: Text(
+                      '${c['patientNumber'] ?? ''} · ${c['phone'] ?? ''} · ${(c['reasons'] as List?)?.join(', ') ?? 'possible match'}',
+                    ),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Use existing patient'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Register anyway'),
+              ),
+            ],
+          ),
+        );
+        return proceed == true;
+      }
+
+      try {
+        Patient patient;
+        try {
+          patient = await data.repositories.registerPatient(
+            fullName: _name.text,
+            phone: _phone.text,
+            sex: _sex.toLowerCase(),
+          );
+        } on ApiException catch (e) {
+          if (!e.isDuplicatePatient) rethrow;
+          if (!await confirmDuplicate(e.candidates)) return;
+          patient = await data.repositories.registerPatient(
+            fullName: _name.text,
+            phone: _phone.text,
+            sex: _sex.toLowerCase(),
+            confirmDuplicate: true,
+          );
+        }
+        await data.drafts.clear('patient-registration');
+        await data.searchPatients('');
+        if (!mounted) return;
+        Get.back<void>();
+        showClinicSnack(
+            'Patient registered: ${patient.patientNumber} · ${patient.name}',);
+      } on ApiException catch (e) {
+        showClinicSnack(e.message);
+      }
+      return;
+    }
     // Demo duplicate rule mirrors backend: same phone warns, never merges.
     final duplicate = DemoClinicData.instance
         .search(_phone.text.trim())
@@ -217,8 +329,8 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
                 ),
                 validator: (value) =>
                     (value == null || value.trim().length < 10)
-                    ? 'Enter a valid mobile number'
-                    : null,
+                        ? 'Enter a valid mobile number'
+                        : null,
               ),
               const SizedBox(height: Space.lg),
               const TextField(
@@ -274,13 +386,13 @@ class PatientProfileScreen extends StatelessWidget {
   final Patient patient;
 
   IconData _iconFor(String kind) => switch (kind) {
-    'encounter' => Icons.medical_services_rounded,
-    'prescription' => Icons.medication_rounded,
-    'result' => Icons.biotech_rounded,
-    'invoice' => Icons.receipt_long_rounded,
-    'document' => Icons.folder_rounded,
-    _ => Icons.calendar_month_rounded,
-  };
+        'encounter' => Icons.medical_services_rounded,
+        'prescription' => Icons.medication_rounded,
+        'result' => Icons.biotech_rounded,
+        'invoice' => Icons.receipt_long_rounded,
+        'document' => Icons.folder_rounded,
+        _ => Icons.calendar_month_rounded,
+      };
 
   @override
   Widget build(BuildContext context) {

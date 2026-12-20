@@ -49,28 +49,35 @@ Run the Android application (Flutter 3.44.6):
 ```bash
 cd apps/mobile
 flutter pub get
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000/api/v1
+flutter run   # live, emulator default http://10.0.2.2:3000
+flutter run --dart-define=API_BASE_URL=http://<PC-LAN-IP>:3000  # real phone
+flutter run --dart-define=DEMO_MODE=true  # labelled demo data only
 flutter analyze
 flutter test
 ```
 
-Phase 8 is the premium application UI: splash, login, MFA, clinic
-setup wizard, role-based navigation (doctor, receptionist, nurse,
-billing, administrator), dashboard, patients with duplicate warning
-and timeline, appointments, live queue with privacy-safe waiting
-display, doctor workspace, prescription builder with allergy warning
-and preview, diagnostics, billing with partial payment/refund/receipt,
-reports with charts, staff, departments/rooms and settings with
-English/Bangla toggle. Screens run on clearly labelled demo data
-through repository interfaces; Phase 9 swaps in the live API, secure
-token storage, WebSocket queue sync and push notifications without a
-UI rewrite. Use the demo role switcher in the header (or Settings) to
-judge every role; the live app takes the role from login. Screenshot
-contact sheet: `docs/app-screenshots/contact-sheet.png`.
+Phase 8 is the premium application UI and Phase 9 connects it to the
+live API: real login/MFA and clinic registration, secure token
+storage with refresh rotation, permission-filtered role navigation
+(role switcher exists only in labelled demo mode), live patients /
+appointments / queue / consultation / prescription / diagnostics /
+billing / reports / staff, queue WebSocket sync, offline drafts and
+cache, and safe queued check-in/payment. In-app notifications are
+live; phone push still needs a Firebase project from the clinic
+owner and is not faked. Full run instructions (emulator + real
+phone), architecture and honest gaps: `docs/app-integration.md`.
+Screenshot contact sheet: `docs/app-screenshots/contact-sheet.png`.
 
-`API_BASE_URL` is the Phase 9 integration point: `10.0.2.2` reaches
-your computer from the Android emulator; on a real phone use your
-computer's LAN address instead.
+Quick live demo without Docker (data resets on API restart):
+
+```bash
+npm install && npm run build
+AUTH_STORE=memory DOCUMENT_STORAGE=memory PORT=3000 \
+  node services/api/dist/main.js
+# then in apps/mobile: flutter run
+# first run: "Set up a new clinic" creates organization + owner
+node scripts/e2e-phase9.mjs   # API-level end-to-end proof, 48 checks
+```
 
 If the Android scaffold needs regenerating on your Flutter version:
 

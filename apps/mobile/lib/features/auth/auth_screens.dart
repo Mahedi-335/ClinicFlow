@@ -4,8 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../app/theme.dart';
+import '../../core/api/clinicflow_api_client.dart';
+import '../../core/session/clinic_data.dart';
+import '../../core/session/session.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/role_shell.dart';
+import '../shell/shell_controller.dart';
+
+SessionController get _session => Get.find<SessionController>();
+
+Future<void> enterApp() async {
+  Get.find<ShellController>().applySessionRole();
+  await Get.find<ClinicData>().start();
+  Get.offAll<void>(() => const RoleShell());
+}
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -20,8 +32,13 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(const Duration(milliseconds: 1400), () {
-      if (mounted) Get.offAll<void>(() => const LoginScreen());
+    _timer = Timer(const Duration(milliseconds: 900), () async {
+      if (!mounted) return;
+      if (_session.isLive && await _session.restore()) {
+        if (mounted) await enterApp();
+      } else if (mounted) {
+        Get.offAll<void>(() => const LoginScreen());
+      }
     });
   }
 
@@ -112,12 +129,38 @@ class _LoginScreenState extends State<LoginScreen> {
       _busy = true;
       _error = null;
     });
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted) return;
-    setState(() => _busy = false);
-    // Demo judgement flow: any valid form continues to MFA. Phase 9 calls
-    // POST /auth/login and only shows MFA when the API asks for it.
-    Get.to<void>(() => const MfaScreen());
+    if (!_session.isLive) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!mounted) return;
+      setState(() => _busy = false);
+      Get.to<void>(() => const MfaScreen());
+      return;
+    }
+    try {
+      final result = await _session.login(
+        organizationSlug: _org.text,
+        email: _email.text,
+        password: _password.text,
+      );
+      if (!mounted) return;
+      setState(() => _busy = false);
+      switch (result) {
+        case LoginSuccess():
+          await enterApp();
+        case LoginMfaRequired(:final challengeToken):
+          Get.to<void>(() => MfaScreen(
+                challengeToken: challengeToken,
+                organizationSlug: _org.text.trim(),
+              ),);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    }
   }
 
   @override
@@ -130,7 +173,7 @@ class _LoginScreenState extends State<LoginScreen> {
             GradientHeader(
               title: 'app_name'.tr,
               subtitle: 'tagline'.tr,
-              trailing: const DemoBadge(),
+              trailing: _session.isLive ? null : const DemoBadge(),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -144,7 +187,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SectionHeader(title: 'login'.tr, subtitle: 'demo_note'.tr),
+                    SectionHeader(
+                        title: 'login'.tr,
+                        subtitle: _session.isLive
+                            ? 'Sign in to your clinic'
+                            : 'demo_note'.tr,),
                     const SizedBox(height: Space.xl),
                     TextFormField(
                       controller: _org,
@@ -156,8 +203,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       validator: (value) =>
                           (value == null || value.trim().length < 3)
-                          ? 'Enter your organization code'
-                          : null,
+                              ? 'Enter your organization code'
+                              : null,
                     ),
                     const SizedBox(height: Space.lg),
                     TextFormField(
@@ -236,7 +283,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: Space.lg),
                     TextButton(
                       onPressed: () => showClinicSnack(
-                        'Password reset email arrives with the live API in Phase 9.',
+                        _session.isLive
+                            ? 'Ask your clinic administrator to reset your password, or use the reset email link.'
+                            : 'Password reset email arrives with the live API.',
                       ),
                       child: const Text('Forgot password?'),
                     ),
@@ -252,7 +301,9 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 class MfaScreen extends StatefulWidget {
-  const MfaScreen({super.key});
+  const MfaScreen({super.key, this.challengeToken, this.organizationSlug});
+  final String? challengeToken;
+  final String? organizationSlug;
 
   @override
   State<MfaScreen> createState() => _MfaScreenState();
@@ -268,12 +319,35 @@ class _MfaScreenState extends State<MfaScreen> {
     super.dispose();
   }
 
-  void _verify() {
+  bool _busy = false;
+  Future<void> _verify() async {
     if (_code.text.trim().length != 6) {
       setState(() => _error = 'Enter the 6-digit code from your authenticator');
       return;
     }
-    Get.offAll<void>(() => const RoleShell());
+    if (!_session.isLive || widget.challengeToken == null) {
+      Get.offAll<void>(() => const RoleShell());
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await _session.verifyMfa(
+        challengeToken: widget.challengeToken!,
+        code: _code.text,
+        organizationSlug: widget.organizationSlug ?? '',
+      );
+      if (mounted) await enterApp();
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    }
   }
 
   @override
@@ -299,7 +373,9 @@ class _MfaScreenState extends State<MfaScreen> {
               ),
               const SizedBox(height: Space.sm),
               Text(
-                'Demo: any 6 digits continue. Live TOTP verification is Phase 9.',
+                _session.isLive
+                    ? 'Enter the code from your authenticator app.'
+                    : 'Demo: any 6 digits continue.',
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),
@@ -322,9 +398,9 @@ class _MfaScreenState extends State<MfaScreen> {
               ),
               const SizedBox(height: Space.lg),
               PrimaryButton(
-                label: 'Verify and enter',
+                label: _busy ? 'Verifying…' : 'Verify and enter',
                 icon: Icons.verified_user_rounded,
-                onPressed: _verify,
+                onPressed: _busy ? null : _verify,
               ),
             ],
           ),
@@ -344,6 +420,62 @@ class SetupWizardScreen extends StatefulWidget {
 class _SetupWizardScreenState extends State<SetupWizardScreen> {
   int _step = 0;
   String _facilityType = 'Multi-doctor clinic';
+  final _clinicName = TextEditingController();
+  final _slug = TextEditingController();
+  final _ownerName = TextEditingController();
+  final _ownerEmail = TextEditingController();
+  final _ownerPassword = TextEditingController();
+  final _facilityName = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  static const _typeCodes = {
+    'Single-doctor chamber': 'single_doctor_chamber',
+    'Multi-doctor clinic': 'multi_doctor_clinic',
+    'Polyclinic': 'polyclinic',
+    'Diagnostic center': 'diagnostic_center',
+    'Multi-branch network': 'multi_branch_network',
+  };
+
+  Future<void> _create() async {
+    if (!_session.isLive) {
+      Get.offAll<void>(() => const RoleShell());
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final slug = _slug.text.trim().isNotEmpty
+          ? _slug.text.trim()
+          : _clinicName.text
+              .trim()
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+              .replaceAll(RegExp(r'^-+|-+$'), '');
+      await _session.registerOrganization(
+        organizationName: _clinicName.text,
+        organizationSlug: slug,
+        ownerName: _ownerName.text,
+        email: _ownerEmail.text,
+        password: _ownerPassword.text,
+        facilityName: _facilityName.text.trim().isEmpty
+            ? _clinicName.text
+            : _facilityName.text,
+        facilityType: _typeCodes[_facilityType],
+      );
+      if (mounted) await enterApp();
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    }
+  }
+
   final Set<String> _modules = {'Appointments', 'Queue', 'Billing'};
 
   static const _types = [
@@ -366,7 +498,8 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
   Widget build(BuildContext context) {
     return ClinicPage(
       title: 'Set up your clinic',
-      subtitle: 'Step ${_step + 1} of 3 · demo wizard',
+      subtitle:
+          'Step ${_step + 1} of 3${_session.isLive ? '' : ' · demo wizard'}',
       children: [
         Row(
           children: [
@@ -393,19 +526,47 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
             subtitle: 'Clinic name, owner account and defaults',
           ),
           const SizedBox(height: Space.lg),
-          const TextField(
-            decoration: InputDecoration(
+          TextField(
+            controller: _clinicName,
+            decoration: const InputDecoration(
               labelText: 'Clinic name',
               hintText: 'Demo Care Clinic',
               prefixIcon: Icon(Icons.local_hospital_rounded),
             ),
           ),
           const SizedBox(height: Space.lg),
-          const TextField(
+          TextField(
+            controller: _slug,
+            decoration: const InputDecoration(
+              labelText: 'Organization code (login)',
+              hintText: 'demo-care-clinic',
+              prefixIcon: Icon(Icons.badge_rounded),
+            ),
+          ),
+          const SizedBox(height: Space.lg),
+          TextField(
+            controller: _ownerName,
+            decoration: const InputDecoration(
+              labelText: 'Owner name',
+              prefixIcon: Icon(Icons.person_rounded),
+            ),
+          ),
+          const SizedBox(height: Space.lg),
+          TextField(
+            controller: _ownerEmail,
             keyboardType: TextInputType.emailAddress,
-            decoration: InputDecoration(
+            decoration: const InputDecoration(
               labelText: 'Owner email',
               prefixIcon: Icon(Icons.mail_outline_rounded),
+            ),
+          ),
+          const SizedBox(height: Space.lg),
+          TextField(
+            controller: _ownerPassword,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Owner password (10+ characters)',
+              prefixIcon: Icon(Icons.lock_outline_rounded),
             ),
           ),
           const SizedBox(height: Space.lg),
@@ -449,8 +610,9 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
             ],
           ),
           const SizedBox(height: Space.lg),
-          const TextField(
-            decoration: InputDecoration(
+          TextField(
+            controller: _facilityName,
+            decoration: const InputDecoration(
               labelText: 'Facility name',
               hintText: 'Main chamber',
               prefixIcon: Icon(Icons.apartment_rounded),
@@ -490,6 +652,10 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
             ),
           ),
         ],
+        if (_error != null) ...[
+          const SizedBox(height: Space.lg),
+          Text(_error!, style: const TextStyle(color: ClinicColors.red)),
+        ],
         const SizedBox(height: Space.xl),
         Row(
           children: [
@@ -505,15 +671,23 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
             Expanded(
               flex: 2,
               child: PrimaryButton(
-                label: _step == 2 ? 'Create clinic (demo)' : 'Continue',
+                label: _step == 2
+                    ? (_busy
+                        ? 'Creating…'
+                        : (_session.isLive
+                            ? 'Create clinic'
+                            : 'Create clinic (demo)'))
+                    : 'Continue',
                 icon: Icons.arrow_forward_rounded,
-                onPressed: () {
-                  if (_step < 2) {
-                    setState(() => _step++);
-                  } else {
-                    Get.offAll<void>(() => const RoleShell());
-                  }
-                },
+                onPressed: _busy
+                    ? null
+                    : () {
+                        if (_step < 2) {
+                          setState(() => _step++);
+                        } else {
+                          _create();
+                        }
+                      },
               ),
             ),
           ],
