@@ -4,10 +4,10 @@ Multi-tenant healthcare management platform for clinics: a premium
 Flutter Android application backed by a NestJS API. Web frontend is
 skipped for now; the application is the only client.
 
-> Status: Phase 2 database built locally (schema, migrations, RLS,
-> cross-tenant isolation tests). Work lands on the `dev` branch only,
-> one phase and one push at a time, with CI green before the next
-> phase. `main` stays untouched until release.
+> Status: Phases 0–10 built on `dev` (backend, premium Flutter app,
+> live integration, hardening/backup/pilot prep). Progress is counted
+> in `docs/phase-plan.md`. `main` stays untouched until Mahedi tests
+> on a real phone and approves the release merge.
 
 ## Repository shape
 
@@ -186,6 +186,28 @@ approval-gated patient/organization data export bundles complete
 the phase. Receptionist has no billing permission; billing never
 sees clinical notes or results. Details:
 `docs/billing-notifications-reports.md`.
+
+## Hardening, backup and pilot prep
+
+Phase 10: security headers, CORS allowlist, body-size limits,
+rate limiting with credential lockout, production secret checks
+(fail-closed boot), safe error responses, document upload
+magic-byte validation, consolidated cross-tenant/permission
+regression suite, encrypted backup/restore scripts with a recorded
+local drill, performance check against PRD targets, pilot demo
+seed, notification worker, deployment runbook and rollback plan.
+Honest limits (external pentest, real providers, Firebase push,
+real-phone test) are listed in `docs/security-review.md` and
+`docs/deployment-runbook.md`.
+
+```bash
+npm run scan:deps        # npm audit + outdated (needs registry access)
+npm run perf:test        # local p50/p95 vs PRD target
+npm run restore:drill    # backup/restore drill with timings
+PILOT_OWNER_PASSWORD=... npm run seed:pilot   # demo clinic via API
+npm run worker:notifications                  # reminder/result sender
+bash scripts/backup-db.sh                     # encrypted pg_dump
+```
 
 ## Checks
 

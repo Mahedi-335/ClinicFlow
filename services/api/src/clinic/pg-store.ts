@@ -887,11 +887,14 @@ export class PgClinicStore implements ClinicStore {
     pageSize: number,
   ): Promise<{ items: PatientRecord[]; total: number }> {
     const q = query.trim();
+    // Escape LIKE wildcards so a search for "%" cannot enumerate the
+    // tenant's patients (Phase 10 review); value stays parameterized.
+    const likeQ = q.replace(/[\\%_]/g, (ch) => `\\${ch}`);
     const digits = q.replace(/\D/g, "");
     const where = `
       organization_id = $1 AND deleted_at IS NULL AND (
         $2 = ''
-        OR lower(full_name) LIKE '%' || lower($2) || '%'
+        OR lower(full_name) LIKE '%' || lower($4) || '%' ESCAPE '\\'
         OR upper(patient_number) = upper($2)
         OR ($3 <> '' AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') LIKE '%' || $3 || '%')
         OR EXISTS (
@@ -905,11 +908,12 @@ export class PgClinicStore implements ClinicStore {
       organizationId,
       q,
       digits.length >= 4 ? digits : "",
+      likeQ,
     ]);
     const rows = await this.many(
       `SELECT * FROM patients WHERE ${where}
-       ORDER BY full_name, patient_number LIMIT $4 OFFSET $5`,
-      [organizationId, q, digits.length >= 4 ? digits : "", pageSize, (page - 1) * pageSize],
+       ORDER BY full_name, patient_number LIMIT $5 OFFSET $6`,
+      [organizationId, q, digits.length >= 4 ? digits : "", likeQ, pageSize, (page - 1) * pageSize],
     );
     return { items: rows.map(mapPatient), total: Number(totalRow?.["total"] ?? 0) };
   }

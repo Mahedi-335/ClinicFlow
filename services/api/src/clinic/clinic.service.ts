@@ -40,6 +40,37 @@ export class ClinicError extends Error {
   }
 }
 
+/**
+ * Magic-byte check for patient document uploads (Phase 10 review):
+ * the declared MIME type is client input, so the bytes themselves
+ * must match one of the allowed formats before storage.
+ */
+export function sniffDocumentMime(bytes: Buffer): string | null {
+  if (bytes.length >= 5 && bytes.subarray(0, 5).toString("latin1") === "%PDF-") {
+    return "application/pdf";
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes.subarray(0, 4).toString("latin1") === "RIFF" &&
+    bytes.subarray(8, 12).toString("latin1") === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
 export function formatPatientNumber(value: number): string {
   return `P-${String(value).padStart(6, "0")}`;
 }
@@ -725,10 +756,19 @@ export class ClinicService {
     if (!this.canUploadDocument(principal)) {
       throw new ClinicError(403, "missing permission to upload patient documents");
     }
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(input.contentBase64.replace(/\s/g, ""))) {
+      throw new ClinicError(400, "document content is not valid base64");
+    }
     const bytes = Buffer.from(input.contentBase64, "base64");
     if (bytes.length === 0) throw new ClinicError(400, "document content is empty");
     if (bytes.length > MAX_DOCUMENT_BYTES) {
       throw new ClinicError(413, `document exceeds ${MAX_DOCUMENT_BYTES} bytes`);
+    }
+    if (sniffDocumentMime(bytes) !== input.mimeType) {
+      throw new ClinicError(
+        400,
+        "document content does not match its declared type (PDF, PNG, JPEG, or WebP only)",
+      );
     }
     const documentId = randomUUID();
     const extension =

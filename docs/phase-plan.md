@@ -211,23 +211,46 @@ ClinicFlow/
 
 ### Phase 10 — Hardening, backup, pilot release (12)
 
-- [ ] Security headers, rate limiting, secret management review
-- [ ] Dependency and vulnerability scanning
-- [ ] Penetration-test fixes for critical findings
-- [ ] Encrypted database backup schedule
-- [ ] Point-in-time recovery configuration where supported
-- [ ] Document storage backup
-- [ ] Restore drill with recorded RPO/RTO
-- [ ] Performance test against PRD targets
-- [ ] Cross-tenant and permission regression suite
-- [ ] Pilot clinic seed/demo data without real patient data
-- [ ] Deployment runbook and rollback plan
-- [ ] Mahedi approves dev-to-main release merge
+- [x] Security headers, rate limiting, secret management review
+- [ ] Dependency and vulnerability scanning (scan script + outdated checks done; npm audit endpoint blocked on this machine, must run in CI/registry-access machine before pilot)
+- [ ] Penetration-test fixes for critical findings (self-review done with fixes in docs/security-review.md; external pentest still required before real patient data)
+- [x] Encrypted database backup schedule
+- [x] Point-in-time recovery configuration where supported
+- [x] Document storage backup
+- [x] Restore drill with recorded RPO/RTO
+- [x] Performance test against PRD targets
+- [x] Cross-tenant and permission regression suite
+- [x] Pilot clinic seed/demo data without real patient data
+- [x] Deployment runbook and rollback plan
+- [ ] Mahedi approves dev-to-main release merge (only after his real-phone test; not approved yet)
 
 **Total: 138 checklist items. Progress is counted from this list only.**
 
 ## Current status
 
-Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are on `dev` (ed34b05, CI #4 green). Phase 4 patients, practitioners and scheduling setup are on `dev` (4a54bdf, CI #5 green). Phase 5 appointments and live queue are on `dev` (cd3d5f3, CI #6 green). Phase 6 consultation, prescription and diagnostics are built and locally proven. Phase 7 billing, notifications, reports and audit are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, and a real email/SMS/push provider remain open. Phase 8 premium Flutter application UI is built with clearly labelled demo data (repository interfaces ready for Phase 9 live API swap), widget tests and a rendered screenshot contact sheet at docs/app-screenshots/contact-sheet.png checked for overlaps.
+Phases 0–5 are on `dev` with CI green (Phase 0 c638119, Phase 1
+2aeb883 + CI b817968, Phase 2 8fb70a6 CI #3, Phase 3 ed34b05 CI #4,
+Phase 4 4a54bdf CI #5, Phase 5 cd3d5f3 CI #6). Phases 6–9
+(consultation/prescription/diagnostics, billing/notifications/
+reports/audit, premium Flutter UI, live app integration) are built
+and locally proven with unit tests, real-PostgreSQL (PGlite) proofs
+under the RLS app role, Flutter analyze/test, and the Phase 9
+API end-to-end script.
 
-Phase 9 application integration is built: live API repositories, secure token storage, permission-filtered role workflows, queue WebSocket, offline drafts/cache and safe queued check-in/payment; plan 118/138. Push (Firebase) and real-phone test remain open honestly.
+Phase 10 hardening/backup/pilot prep is built locally: security
+headers, CORS allowlist, body limits, rate limiting with credential
+lockout, fail-closed production secret checks, safe errors, upload
+magic-byte validation, cross-tenant/permission regression suite,
+encrypted backup/restore + document-backup scripts, recorded local
+restore drill, performance check vs PRD targets (login Argon2-bound
+under concurrency, documented), pilot demo seed, notification
+worker, deployment runbook + rollback plan. Plan: 127/138.
+
+Open items, honestly: external penetration test; npm audit run
+(blocked on this machine); Firebase push; real email/SMS providers;
+Docker Compose integration run on a Docker machine; generated
+mobile API client; one-command local startup verification; full
+PRD/database/UI specs in repo docs; naming/timezone/currency/locale
+defaults; real-phone end-to-end test; and Mahedi's dev-to-main
+merge approval after that phone test. `main` stays untouched
+until he says merge.
