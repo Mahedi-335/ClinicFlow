@@ -1,0 +1,64 @@
+import { Module } from "@nestjs/common";
+import type { Pool } from "pg";
+import { AuthModule } from "../auth/auth.module";
+import { DATABASE_POOL } from "../db/database.module";
+import { pgPoolAdapter } from "../auth/pg-store";
+import { ClinicError, ClinicService } from "./clinic.service";
+import { MemoryClinicStore } from "./memory-store";
+import { PatientsController, PatientDocumentsController } from "./patients.controller";
+import { PgClinicStore } from "./pg-store";
+import { PractitionersController } from "./practitioners.controller";
+import { DOCUMENT_STORAGE, documentStorageFromEnv, type DocumentStorage } from "./storage";
+import { CLINIC_STORE, type ClinicStore } from "./store";
+
+/** Without a database, clinic endpoints fail closed with 503.
+ *  AUTH_STORE=memory also enables the in-memory clinic store for
+ *  local demos/tests only. */
+function unavailableStore(): ClinicStore {
+  const fail = (): never => {
+    throw new ClinicError(503, "database is not configured (DATABASE_URL missing)");
+  };
+  return new Proxy({} as ClinicStore, {
+    get: (_target, prop) => {
+      if (
+        typeof prop === "symbol" ||
+        prop === "then" ||
+        prop === "onModuleInit" ||
+        prop === "onModuleDestroy" ||
+        prop === "onApplicationBootstrap" ||
+        prop === "onApplicationShutdown" ||
+        prop === "beforeApplicationShutdown"
+      ) {
+        return undefined;
+      }
+      return fail;
+    },
+  });
+}
+
+@Module({
+  imports: [AuthModule],
+  controllers: [PatientsController, PatientDocumentsController, PractitionersController],
+  providers: [
+    {
+      provide: CLINIC_STORE,
+      useFactory: (pool: Pool | null): ClinicStore => {
+        if (pool) return new PgClinicStore(pgPoolAdapter(pool));
+        if (process.env.AUTH_STORE === "memory") return new MemoryClinicStore();
+        return unavailableStore();
+      },
+      inject: [DATABASE_POOL],
+    },
+    {
+      provide: DOCUMENT_STORAGE,
+      useFactory: (): DocumentStorage => documentStorageFromEnv(),
+    },
+    {
+      provide: ClinicService,
+      useFactory: (store: ClinicStore, storage: DocumentStorage) =>
+        new ClinicService(store, storage),
+      inject: [CLINIC_STORE, DOCUMENT_STORAGE],
+    },
+  ],
+})
+export class ClinicModule {}

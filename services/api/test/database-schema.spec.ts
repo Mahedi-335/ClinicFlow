@@ -5,10 +5,18 @@ import { GLOBAL_TABLES, TENANT_TABLES } from "../src/db/schema";
 import { applyTenantContext, assertUuid, type QueryableClient } from "../src/db/tenant-context";
 
 const migrationsDir = path.join(__dirname, "..", "src", "db", "migrations");
-const coreSql = ["0001_core_schema.sql", "0003_auth_sessions.sql"]
+const coreSql = [
+  "0001_core_schema.sql",
+  "0003_auth_sessions.sql",
+  "0004_patients_practitioners.sql",
+]
   .map((f) => readFileSync(path.join(migrationsDir, f), "utf8"))
   .join("\n");
-const rlsSql = ["0002_row_level_security.sql", "0003_auth_sessions.sql"]
+const rlsSql = [
+  "0002_row_level_security.sql",
+  "0003_auth_sessions.sql",
+  "0004_patients_practitioners.sql",
+]
   .map((f) => readFileSync(path.join(migrationsDir, f), "utf8"))
   .join("\n");
 

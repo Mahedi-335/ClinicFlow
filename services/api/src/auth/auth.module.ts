@@ -60,5 +60,6 @@ function unavailableStore(): AuthStore {
     },
     AuthGuard,
   ],
+  exports: [AUTH_STORE, AuthService, AuthGuard],
 })
 export class AuthModule {}

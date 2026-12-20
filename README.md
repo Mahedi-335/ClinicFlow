@@ -99,6 +99,19 @@ Without `DATABASE_URL` the auth endpoints fail closed with 503;
 Production requires `AUTH_JWT_SECRET` and `AUTH_ENCRYPTION_KEY`
 (see `.env.example`); never commit real values.
 
+## Patients, practitioners and scheduling setup
+
+Phase 4 API: patient registration with sequential organization
+patient numbers (`P-000001`), duplicate warning without auto-merge,
+indexed search (name/phone/patient number/identifier), profiles with
+contacts/emergency contact, allergies/conditions/medical history
+behind restricted-field permission checks (receptionist and billing
+never see clinical fields), private patient documents with signed
+short-lived download URLs and access logs, practitioner profiles and
+credentials, facility/department/room assignment, weekly availability,
+leave/holiday/exceptions, capacity rules, and an availability-slots
+query for Phase 5 appointments. Details: `docs/patients-practitioners.md`.
+
 ## Checks
 
 ```bash

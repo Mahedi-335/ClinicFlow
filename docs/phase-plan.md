@@ -117,18 +117,18 @@ ClinicFlow/
 
 ### Phase 4 — Patients, practitioners, scheduling setup (12)
 
-- [ ] Patient registration with organization patient number
-- [ ] Patient search with indexed lookup
-- [ ] Duplicate patient warning without auto-merge
-- [ ] Patient profile, contacts, emergency contact
-- [ ] Allergies, conditions, medical history
-- [ ] Patient documents upload to private storage
-- [ ] Practitioner profiles and credentials
-- [ ] Practitioner facility/department/room assignment
-- [ ] Weekly availability and consultation duration
-- [ ] Leave, holiday, and exception handling
-- [ ] Capacity rules per practitioner/facility
-- [ ] Restricted-field permission checks
+- [x] Patient registration with organization patient number
+- [x] Patient search with indexed lookup
+- [x] Duplicate patient warning without auto-merge
+- [x] Patient profile, contacts, emergency contact
+- [x] Allergies, conditions, medical history
+- [x] Patient documents upload to private storage
+- [x] Practitioner profiles and credentials
+- [x] Practitioner facility/department/room assignment
+- [x] Weekly availability and consultation duration
+- [x] Leave, holiday, and exception handling
+- [x] Capacity rules per practitioner/facility
+- [x] Restricted-field permission checks
 
 ### Phase 5 — Appointments and live queue (12)
 

@@ -515,6 +515,7 @@ export const practitionerFacilities = pgTable(
     practitionerId: uuid("practitioner_id").notNull(),
     facilityId: facilityId(),
     departmentId: uuid("department_id"),
+    roomId: uuid("room_id"),
     isPrimary: boolean("is_primary").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -535,6 +536,11 @@ export const practitionerFacilities = pgTable(
       columns: [t.organizationId, t.departmentId],
       foreignColumns: [departments.organizationId, departments.id],
       name: "practitioner_facilities_department_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.roomId],
+      foreignColumns: [rooms.organizationId, rooms.id],
+      name: "practitioner_facilities_room_fk",
     }),
   ],
 );
@@ -1391,6 +1397,12 @@ export const TENANT_TABLES = [
   "document_access_logs",
   "notifications",
   "audit_logs",
+  "patient_number_sequences",
+  "patient_conditions",
+  "patient_medical_history",
+  "practitioner_credentials",
+  "practitioner_exceptions",
+  "practitioner_capacity_rules",
   "organization_modules",
 ] as const;
 
@@ -1466,6 +1478,166 @@ export const organizationModules = pgTable(
       columns: [t.organizationId],
       foreignColumns: [organizations.id],
       name: "organization_modules_organization_fk",
+    }),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Phase 4: conditions/history, patient numbers, credentials,         */
+/* leave/exceptions, capacity rules (migration 0004)                   */
+/* ------------------------------------------------------------------ */
+
+export const patientNumberSequences = pgTable("patient_number_sequences", {
+  organizationId: uuid("organization_id").primaryKey(),
+  nextValue: bigint("next_value", { mode: "number" }).notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const patientConditions = pgTable(
+  "patient_conditions",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    patientId: uuid("patient_id").notNull(),
+    name: text("name").notNull(),
+    code: text("code"),
+    status: text("status").notNull().default("active"),
+    diagnosedOn: date("diagnosed_on"),
+    notes: text("notes"),
+    recordedByUserId: uuid("recorded_by_user_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [
+    index("patient_conditions_patient_idx").on(t.organizationId, t.patientId),
+    foreignKey({
+      columns: [t.organizationId, t.patientId],
+      foreignColumns: [patients.organizationId, patients.id],
+      name: "patient_conditions_patient_fk",
+    }),
+  ],
+);
+
+export const patientMedicalHistory = pgTable(
+  "patient_medical_history",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    patientId: uuid("patient_id").notNull(),
+    category: text("category").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    occurredOn: date("occurred_on"),
+    recordedByUserId: uuid("recorded_by_user_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [
+    index("patient_medical_history_patient_idx").on(t.organizationId, t.patientId),
+    foreignKey({
+      columns: [t.organizationId, t.patientId],
+      foreignColumns: [patients.organizationId, patients.id],
+      name: "patient_medical_history_patient_fk",
+    }),
+  ],
+);
+
+export const practitionerCredentials = pgTable(
+  "practitioner_credentials",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    practitionerId: uuid("practitioner_id").notNull(),
+    credentialType: text("credential_type").notNull(),
+    credentialNumber: text("credential_number").notNull(),
+    issuingAuthority: text("issuing_authority"),
+    issuedOn: date("issued_on"),
+    expiresOn: date("expires_on"),
+    verified: boolean("verified").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [
+    unique("practitioner_credentials_unique").on(
+      t.organizationId,
+      t.practitionerId,
+      t.credentialType,
+      t.credentialNumber,
+    ),
+    foreignKey({
+      columns: [t.organizationId, t.practitionerId],
+      foreignColumns: [practitioners.organizationId, practitioners.id],
+      name: "practitioner_credentials_practitioner_fk",
+    }),
+  ],
+);
+
+export const practitionerExceptions = pgTable(
+  "practitioner_exceptions",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    practitionerId: uuid("practitioner_id").notNull(),
+    facilityId: uuid("facility_id"),
+    kind: text("kind").notNull(),
+    startsOn: date("starts_on").notNull(),
+    endsOn: date("ends_on").notNull(),
+    startsAt: time("starts_at"),
+    endsAt: time("ends_at"),
+    reason: text("reason"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [
+    index("practitioner_exceptions_lookup_idx").on(
+      t.organizationId,
+      t.practitionerId,
+      t.startsOn,
+      t.endsOn,
+    ),
+    foreignKey({
+      columns: [t.organizationId, t.practitionerId],
+      foreignColumns: [practitioners.organizationId, practitioners.id],
+      name: "practitioner_exceptions_practitioner_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.facilityId],
+      foreignColumns: [facilities.organizationId, facilities.id],
+      name: "practitioner_exceptions_facility_fk",
+    }),
+  ],
+);
+
+export const practitionerCapacityRules = pgTable(
+  "practitioner_capacity_rules",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    practitionerId: uuid("practitioner_id").notNull(),
+    facilityId: uuid("facility_id"),
+    maxPerSession: integer("max_per_session"),
+    maxPerDay: integer("max_per_day"),
+    effectiveFrom: date("effective_from"),
+    effectiveTo: date("effective_to"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.organizationId, t.practitionerId],
+      foreignColumns: [practitioners.organizationId, practitioners.id],
+      name: "practitioner_capacity_rules_practitioner_fk",
+    }),
+    foreignKey({
+      columns: [t.organizationId, t.facilityId],
+      foreignColumns: [facilities.organizationId, facilities.id],
+      name: "practitioner_capacity_rules_facility_fk",
     }),
   ],
 );
