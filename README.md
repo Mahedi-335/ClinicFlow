@@ -44,16 +44,33 @@ curl http://localhost:3000/api/v1/health
 # OpenAPI docs: http://localhost:3000/api/docs
 ```
 
-Run the Android application against the local API:
+Run the Android application (Flutter 3.44.6):
 
 ```bash
 cd apps/mobile
 flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000/api/v1
+flutter analyze
+flutter test
 ```
 
-`10.0.2.2` reaches your computer from the Android emulator. On a real
-phone, use your computer's LAN address instead.
+Phase 8 is the premium application UI: splash, login, MFA, clinic
+setup wizard, role-based navigation (doctor, receptionist, nurse,
+billing, administrator), dashboard, patients with duplicate warning
+and timeline, appointments, live queue with privacy-safe waiting
+display, doctor workspace, prescription builder with allergy warning
+and preview, diagnostics, billing with partial payment/refund/receipt,
+reports with charts, staff, departments/rooms and settings with
+English/Bangla toggle. Screens run on clearly labelled demo data
+through repository interfaces; Phase 9 swaps in the live API, secure
+token storage, WebSocket queue sync and push notifications without a
+UI rewrite. Use the demo role switcher in the header (or Settings) to
+judge every role; the live app takes the role from login. Screenshot
+contact sheet: `docs/app-screenshots/contact-sheet.png`.
+
+`API_BASE_URL` is the Phase 9 integration point: `10.0.2.2` reaches
+your computer from the Android emulator; on a real phone use your
+computer's LAN address instead.
 
 If the Android scaffold needs regenerating on your Flutter version:
 

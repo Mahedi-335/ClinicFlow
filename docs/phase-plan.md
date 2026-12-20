@@ -179,22 +179,22 @@ ClinicFlow/
 
 ### Phase 8 — Premium Flutter application UI (16)
 
-- [ ] Premium app icon, splash, navy/teal design system
-- [ ] Login, MFA, organization setup screens
-- [ ] Role-based navigation: doctor, receptionist, nurse, administrator
-- [ ] Dashboard: today appointments, queue, consultations, revenue, balances
-- [ ] Patient directory, search, registration, duplicate warning
-- [ ] Patient profile chronological timeline
-- [ ] Appointment calendar and booking/reschedule/cancel/check-in
-- [ ] Queue management and privacy-safe waiting display mode
-- [ ] Doctor workspace: history, complaint, vitals, notes, care plan
-- [ ] Prescription builder with preview, sign, print/share export
-- [ ] Diagnostics orders, specimen, result entry/review screens
-- [ ] Billing, partial payment, refund approval, receipt screens
-- [ ] Reports, staff, departments, rooms, settings screens
-- [ ] Bangla + English, large-text and accessibility support
-- [ ] Empty/loading/error/permission/offline states everywhere
-- [ ] Phone screenshot contact sheet checked; no basic/cheap screen passes
+- [x] Premium app icon, splash, navy/teal design system
+- [x] Login, MFA, organization setup screens
+- [x] Role-based navigation: doctor, receptionist, nurse, administrator
+- [x] Dashboard: today appointments, queue, consultations, revenue, balances
+- [x] Patient directory, search, registration, duplicate warning
+- [x] Patient profile chronological timeline
+- [x] Appointment calendar and booking/reschedule/cancel/check-in
+- [x] Queue management and privacy-safe waiting display mode
+- [x] Doctor workspace: history, complaint, vitals, notes, care plan
+- [x] Prescription builder with preview, sign, print/share export
+- [x] Diagnostics orders, specimen, result entry/review screens
+- [x] Billing, partial payment, refund approval, receipt screens
+- [x] Reports, staff, departments, rooms, settings screens
+- [x] Bangla + English, large-text and accessibility support
+- [x] Empty/loading/error/permission/offline states everywhere
+- [x] Phone screenshot contact sheet checked; no basic/cheap screen passes
 
 ### Phase 9 — Application integration and role workflows (10)
 
@@ -228,4 +228,4 @@ ClinicFlow/
 
 ## Current status
 
-Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are on `dev` (ed34b05, CI #4 green). Phase 4 patients, practitioners and scheduling setup are on `dev` (4a54bdf, CI #5 green). Phase 5 appointments and live queue are on `dev` (cd3d5f3, CI #6 green). Phase 6 consultation, prescription and diagnostics are built and locally proven. Phase 7 billing, notifications, reports and audit are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, and a real email/SMS/push provider remain open. Flutter CI remains skipped by Mahedi's decision and returns before Phase 8.
+Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are on `dev` (ed34b05, CI #4 green). Phase 4 patients, practitioners and scheduling setup are on `dev` (4a54bdf, CI #5 green). Phase 5 appointments and live queue are on `dev` (cd3d5f3, CI #6 green). Phase 6 consultation, prescription and diagnostics are built and locally proven. Phase 7 billing, notifications, reports and audit are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, and a real email/SMS/push provider remain open. Phase 8 premium Flutter application UI is built with clearly labelled demo data (repository interfaces ready for Phase 9 live API swap), widget tests and a rendered screenshot contact sheet at docs/app-screenshots/contact-sheet.png checked for overlaps.
