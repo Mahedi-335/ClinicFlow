@@ -5,8 +5,12 @@ import { GLOBAL_TABLES, TENANT_TABLES } from "../src/db/schema";
 import { applyTenantContext, assertUuid, type QueryableClient } from "../src/db/tenant-context";
 
 const migrationsDir = path.join(__dirname, "..", "src", "db", "migrations");
-const coreSql = readFileSync(path.join(migrationsDir, "0001_core_schema.sql"), "utf8");
-const rlsSql = readFileSync(path.join(migrationsDir, "0002_row_level_security.sql"), "utf8");
+const coreSql = ["0001_core_schema.sql", "0003_auth_sessions.sql"]
+  .map((f) => readFileSync(path.join(migrationsDir, f), "utf8"))
+  .join("\n");
+const rlsSql = ["0002_row_level_security.sql", "0003_auth_sessions.sql"]
+  .map((f) => readFileSync(path.join(migrationsDir, f), "utf8"))
+  .join("\n");
 
 describe("database schema migration", () => {
   it("creates every tenant and global table", () => {

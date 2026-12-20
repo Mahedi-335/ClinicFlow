@@ -100,20 +100,20 @@ ClinicFlow/
 
 ### Phase 3 — Auth, organization setup, RBAC (14)
 
-- [ ] Register organization and owner
-- [ ] Login/logout with secure sessions
-- [ ] Refresh token rotation and revocation
-- [ ] Password reset flow
-- [ ] TOTP MFA enrolment and verification
-- [ ] User invitation and activation
-- [ ] Account suspension and access revocation
-- [ ] System roles and permission seeding
-- [ ] Organization role assignment, facility-scoped
-- [ ] Backend permission guard on every protected route
-- [ ] Facility setup wizard API
-- [ ] Departments and rooms management API
-- [ ] Module enable/disable configuration
-- [ ] Auth and permission audit events
+- [x] Register organization and owner
+- [x] Login/logout with secure sessions
+- [x] Refresh token rotation and revocation
+- [x] Password reset flow
+- [x] TOTP MFA enrolment and verification
+- [x] User invitation and activation
+- [x] Account suspension and access revocation
+- [x] System roles and permission seeding
+- [x] Organization role assignment, facility-scoped
+- [x] Backend permission guard on every protected route
+- [x] Facility setup wizard API
+- [x] Departments and rooms management API
+- [x] Module enable/disable configuration
+- [x] Auth and permission audit events
 
 ### Phase 4 — Patients, practitioners, scheduling setup (12)
 
@@ -228,4 +228,4 @@ ClinicFlow/
 
 ## Current status
 
-Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation tests are built and locally proven; generated mobile client and full Docker startup verification remain open.
+Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is on `dev` (2aeb883) with CI green for API+shared (b817968; Flutter CI skipped for now by Mahedi's decision, to return before the application phases). Phase 2 database schema, migrations, RLS and cross-tenant isolation are on `dev` (8fb70a6, CI #3 green). Phase 3 auth, organization setup and RBAC are built and locally proven (unit tests plus real-PostgreSQL proof under the RLS app role); generated mobile client, full Docker startup verification, and a real email provider remain open.

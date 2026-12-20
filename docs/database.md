@@ -15,8 +15,8 @@ applied by `npm run db:seed`; it is idempotent.
    references use `(organization_id, parent_id) ->
    (organization_id, id)`. A row physically cannot reference another
    organization's patient, facility, invoice, etc.
-2. **Row-Level Security.** Enabled and forced on all 36 tenant
-   tables (migration `0002`). Policies compare `organization_id`
+2. **Row-Level Security.** Enabled and forced on all 37 tenant
+   tables (migrations `0002` and `0003`). Policies compare `organization_id`
    with `app_current_organization_id()`, which reads the
    `app.organization_id` setting. Missing setting returns NULL and
    matches no rows: fail closed.
@@ -31,7 +31,12 @@ client-supplied organization id.
 
 Global catalogs `users` and `permissions` have no `organization_id`:
 a user may belong to many organizations, and access exists only
-through `organization_memberships`. System roles have
+through `organization_memberships`. Phase 3 adds global auth tables
+`user_sessions`, `auth_tokens` and `user_mfa` (migration `0003`):
+authentication precedes tenant context, so lookup is by hashed token
+or authenticated user id, with organization id stored and checked
+for scoping/revocation. `organization_modules` is a tenant table
+with RLS. See `docs/auth.md`. System roles have
 `organization_id IS NULL` and are readable by every tenant; tenants
 can only write their own custom roles.
 

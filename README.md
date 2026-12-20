@@ -75,6 +75,30 @@ npm run db:seed           # system roles/permissions only, idempotent
 npm run test:integration  # cross-tenant RLS tests (needs DATABASE_URL)
 ```
 
+## Auth, organization setup and RBAC
+
+Phase 3 API: register organization + owner, login with organization
+slug, rotating refresh tokens with reuse detection, password reset,
+invitations, TOTP MFA, facility setup wizard, departments/rooms,
+module toggles, and a deny-by-default backend permission guard with
+facility-scoped roles. Full flows, security decisions and env vars:
+`docs/auth.md`.
+
+```bash
+# after infra:up + db:migrate + db:seed, with DATABASE_URL set:
+npm run dev:api
+curl -X POST localhost:3000/api/v1/auth/register-organization \
+  -H 'content-type: application/json' \
+  -d '{"organizationName":"Sunrise Clinic","organizationSlug":"sunrise",
+       "ownerDisplayName":"Owner","ownerEmail":"owner@example.com",
+       "ownerPassword":"correct-horse-10"}'
+```
+
+Without `DATABASE_URL` the auth endpoints fail closed with 503;
+`AUTH_STORE=memory` runs them in-memory for local demos only.
+Production requires `AUTH_JWT_SECRET` and `AUTH_ENCRYPTION_KEY`
+(see `.env.example`); never commit real values.
+
 ## Checks
 
 ```bash

@@ -1391,7 +1391,81 @@ export const TENANT_TABLES = [
   "document_access_logs",
   "notifications",
   "audit_logs",
+  "organization_modules",
 ] as const;
 
 /** Global catalogs with no organization_id; protected by grants. */
-export const GLOBAL_TABLES = ["users", "permissions"] as const;
+export const GLOBAL_TABLES = [
+  "users",
+  "permissions",
+  "user_sessions",
+  "auth_tokens",
+  "user_mfa",
+] as const;
+
+/* ------------------------------------------------------------------ */
+/* Auth sessions, tokens, MFA, modules (migration 0003)                */
+/* user_sessions/auth_tokens/user_mfa are global auth tables: lookup   */
+/* is by hashed token or authenticated user id, before/without a      */
+/* tenant context. organization_modules is a tenant table with RLS.    */
+/* ------------------------------------------------------------------ */
+
+export const userSessions = pgTable("user_sessions", {
+  id: id(),
+  userId: uuid("user_id").notNull(),
+  organizationId: organizationId(),
+  membershipId: uuid("membership_id").notNull(),
+  familyId: uuid("family_id").notNull(),
+  refreshTokenHash: text("refresh_token_hash").notNull().unique(),
+  status: text("status").notNull().default("active"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  replacedById: uuid("replaced_by_id"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const authTokens = pgTable("auth_tokens", {
+  id: id(),
+  purpose: text("purpose").notNull(),
+  userId: uuid("user_id"),
+  organizationId: uuid("organization_id"),
+  membershipId: uuid("membership_id"),
+  tokenHash: text("token_hash").notNull().unique(),
+  payload: jsonb("payload").notNull().default({}),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const userMfa = pgTable("user_mfa", {
+  userId: uuid("user_id").primaryKey(),
+  secretEncrypted: text("secret_encrypted").notNull(),
+  enabled: boolean("enabled").notNull().default(false),
+  recoveryCodeHashes: jsonb("recovery_code_hashes").notNull().default([]),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const organizationModules = pgTable(
+  "organization_modules",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    moduleCode: text("module_code").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("organization_modules_org_module_unique").on(t.organizationId, t.moduleCode),
+    foreignKey({
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+      name: "organization_modules_organization_fk",
+    }),
+  ],
+);
