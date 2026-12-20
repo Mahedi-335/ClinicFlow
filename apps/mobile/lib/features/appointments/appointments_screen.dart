@@ -44,8 +44,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
       };
       if (action == null) return;
       try {
-        await data.repositories.appointmentAction(item.id, action,
-            action == 'cancel' ? {'reason': 'Cancelled from app'} : null,);
+        await data.repositories.appointmentAction(
+          item.id,
+          action,
+          action == 'cancel' ? {'reason': 'Cancelled from app'} : null,
+        );
         await data.refreshAppointments();
         await data.refreshQueue();
         showClinicSnack(message.replaceAll(' (demo)', ''));
@@ -54,7 +57,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
           await data
               .enqueuePending({'kind': 'check-in', 'appointmentId': item.id});
           showClinicSnack(
-              'Offline: check-in queued and will sync automatically.',);
+            'Offline: check-in queued and will sync automatically.',
+          );
         } else {
           showClinicSnack(e.message);
         }
@@ -106,8 +110,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
           ),
         );
         if (picked == null) return;
-        await data.repositories.reschedule(item.id,
-            startsAt: picked.startsAt, endsAt: picked.endsAt,);
+        await data.repositories.reschedule(
+          item.id,
+          startsAt: picked.startsAt,
+          endsAt: picked.endsAt,
+        );
         await data.refreshAppointments();
         showClinicSnack('Rescheduled to ${picked.label}. History saved.');
       } on ApiException catch (e) {
@@ -186,47 +193,93 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
               : '$_dayLabel · Dr. Farhana Rahman · Room 3',
         ),
         const SizedBox(height: Space.lg),
-        Row(
-          children: [
-            IconButton.filledTonal(
-              tooltip: 'Previous day',
-              onPressed: () => setState(() => _dayOffset--),
-              icon: const Icon(Icons.chevron_left_rounded),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: PremiumCard(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Space.lg,
-                  vertical: Space.md,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.calendar_month_rounded,
-                      color: ClinicColors.tealDark,
-                    ),
-                    const SizedBox(width: Space.sm),
-                    Flexible(
-                      child: Text(
-                        _dayLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+        SizedBox(
+          height: 86,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: 7,
+            separatorBuilder: (_, __) => const SizedBox(width: Space.sm),
+            itemBuilder: (context, i) {
+              final offset = i - 1;
+              final date = DateTime.now().add(Duration(days: offset));
+              final selected = offset == _dayOffset;
+              const weekdays = [
+                'Mon',
+                'Tue',
+                'Wed',
+                'Thu',
+                'Fri',
+                'Sat',
+                'Sun',
+              ];
+              return Semantics(
+                button: true,
+                selected: selected,
+                label: offset == 0
+                    ? 'Today'
+                    : '${weekdays[date.weekday - 1]} ${date.day}',
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => setState(() => _dayOffset = offset),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      width: 58,
+                      padding: const EdgeInsets.symmetric(vertical: Space.md),
+                      decoration: BoxDecoration(
+                        gradient: selected ? heroGradient : null,
+                        color: selected ? null : Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: selected
+                              ? Colors.transparent
+                              : ClinicColors.cardBorder,
+                        ),
+                        boxShadow:
+                            selected ? softShadow(0.16) : softShadow(0.04),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            offset == 0 ? 'Today' : weekdays[date.weekday - 1],
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: selected
+                                  ? Colors.white.withValues(alpha: 0.85)
+                                  : ClinicColors.slate,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${date.day}',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: selected ? Colors.white : ClinicColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: selected
+                                  ? ClinicColors.mint
+                                  : ClinicColors.cardBorder,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: Space.md),
-            IconButton.filledTonal(
-              tooltip: 'Next day',
-              onPressed: () => setState(() => _dayOffset++),
-              icon: const Icon(Icons.chevron_right_rounded),
-            ),
-          ],
+              );
+            },
+          ),
         ),
         const SizedBox(height: Space.lg),
         if (_dayOffset != 0)
@@ -246,8 +299,18 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: ClinicColors.blueSoft,
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              ClinicColors.blueSoft,
+                              ClinicColors.tealSoft,
+                            ],
+                          ),
                           borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: ClinicColors.blue.withValues(alpha: 0.20),
+                          ),
                         ),
                         child: Text(
                           item.timeLabel,
@@ -441,7 +504,8 @@ class _BookingScreenState extends State<BookingScreen> {
         await data.refreshQueue();
         Get.back<void>();
         showClinicSnack(
-            'Walk-in checked in${token != null ? '. Token T-$token' : ''}.',);
+          'Walk-in checked in${token != null ? '. Token T-$token' : ''}.',
+        );
       } else {
         if (_slotOption == null) return;
         await data.repositories.bookAppointment(
@@ -454,7 +518,8 @@ class _BookingScreenState extends State<BookingScreen> {
         await data.refreshAppointments();
         Get.back<void>();
         showClinicSnack(
-            'Booked for ${_slotOption!.label}. Reminder scheduled.',);
+          'Booked for ${_slotOption!.label}. Reminder scheduled.',
+        );
       }
     } on ApiException catch (e) {
       showClinicSnack(e.message);
@@ -529,28 +594,40 @@ class _BookingScreenState extends State<BookingScreen> {
         if (!widget.walkIn) ...[
           const SectionHeader(title: 'Available slots'),
           const SizedBox(height: Space.md),
-          Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
-            children: [
-              if (Get.find<ClinicData>().isLive)
-                for (final slot in _liveSlots)
-                  ChoiceChip(
-                    label: Text(slot.label),
-                    selected: _slotOption == slot,
-                    onSelected: (_) => setState(() {
-                      _slotOption = slot;
-                      _slot = slot.label;
-                    }),
-                  )
-              else
-                for (final slot in slots)
-                  ChoiceChip(
-                    label: Text(slot),
-                    selected: _slot == slot,
-                    onSelected: (_) => setState(() => _slot = slot),
-                  ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final chipWidth = (constraints.maxWidth - Space.md * 2) / 3;
+              Widget slotChip(String label, bool selected, VoidCallback tap) =>
+                  SizedBox(
+                    width: chipWidth,
+                    child: _SlotChip(
+                      label: label,
+                      selected: selected,
+                      onTap: tap,
+                    ),
+                  );
+              return Wrap(
+                spacing: Space.md,
+                runSpacing: Space.md,
+                children: [
+                  if (Get.find<ClinicData>().isLive)
+                    for (final slot in _liveSlots)
+                      slotChip(slot.label, _slotOption == slot, () {
+                        setState(() {
+                          _slotOption = slot;
+                          _slot = slot.label;
+                        });
+                      })
+                  else
+                    for (final slot in slots)
+                      slotChip(
+                        slot,
+                        _slot == slot,
+                        () => setState(() => _slot = slot),
+                      ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: Space.xl),
         ],
@@ -589,6 +666,74 @@ class _BookingScreenState extends State<BookingScreen> {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _SlotChip extends StatelessWidget {
+  const _SlotChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Slot $label',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            height: 52,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              gradient: selected ? heroGradient : null,
+              color: selected ? null : Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: selected ? Colors.transparent : ClinicColors.cardBorder,
+              ),
+              boxShadow: selected ? softShadow(0.16) : softShadow(0.03),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  selected
+                      ? Icons.check_circle_rounded
+                      : Icons.schedule_rounded,
+                  size: 16,
+                  color: selected ? ClinicColors.mint : ClinicColors.tealDark,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: selected ? Colors.white : ClinicColors.ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -33,7 +33,7 @@ class MoreScreen extends StatelessWidget {
       if (role.canQueueManage)
         (
           Icons.tv_rounded,
-          'Waiting-room display',
+          'waiting_display'.tr,
           'Privacy-safe token display',
           () => Get.to<void>(() => const WaitingDisplayScreen()),
         ),
@@ -68,7 +68,7 @@ class MoreScreen extends StatelessWidget {
       if (role.canStaff)
         (
           Icons.groups_rounded,
-          'Staff & roles',
+          'staff_roles'.tr,
           'Invitations, suspension, access',
           () => Get.to<void>(() => const StaffScreen()),
         ),
@@ -81,7 +81,7 @@ class MoreScreen extends StatelessWidget {
         ),
       (
         Icons.notifications_rounded,
-        'Notifications',
+        'notifications'.tr,
         'Queue, reminders and results centre',
         () => Get.to<void>(() => const NotificationsScreen()),
       ),
@@ -102,6 +102,66 @@ class MoreScreen extends StatelessWidget {
           subtitle: 'Only sections your role may use',
         ),
         const SizedBox(height: Space.lg),
+        Container(
+          padding: const EdgeInsets.all(Space.xl),
+          decoration: BoxDecoration(
+            gradient: heroGradient,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: ClinicColors.navy.withValues(alpha: 0.26),
+                blurRadius: 26,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Stack(
+              children: [
+                const Positioned.fill(child: PulseMotif(opacity: 0.7)),
+                Row(
+                  children: [
+                    AvatarBadge(
+                      initials: role.label.substring(0, 1),
+                      size: 56,
+                    ),
+                    const SizedBox(width: Space.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            role.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            role.focus,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.82),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (!shell.isLive) const DemoBadge(),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: Space.lg),
         PremiumCard(
           padding: EdgeInsets.zero,
           child: Column(
@@ -113,8 +173,15 @@ class MoreScreen extends StatelessWidget {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: ClinicColors.tealSoft,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [ClinicColors.tealSoft, ClinicColors.mintSoft],
+                      ),
                       borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: ClinicColors.teal.withValues(alpha: 0.20),
+                      ),
                     ),
                     child: Icon(items[i].$1, color: ClinicColors.tealDark),
                   ),
@@ -197,52 +264,42 @@ class ReportsScreen extends StatelessWidget {
         if (!role.canReports)
           StateView.permission()
         else ...[
-          Row(
-            children: [
-              Expanded(
-                child: MetricCard(
-                  label: 'revenue_today'.tr,
-                  value: formatMoney(1845000),
-                  icon: Icons.payments_rounded,
-                  accent: ClinicColors.green,
-                  soft: ClinicColors.greenSoft,
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: MetricCard(
-                  label: 'outstanding'.tr,
-                  value: formatMoney(326000),
-                  icon: Icons.account_balance_wallet_rounded,
-                  accent: ClinicColors.red,
-                  soft: ClinicColors.redSoft,
-                ),
-              ),
-            ],
+          EqualMetricRow(
+            left: MetricCard(
+              label: 'revenue_today'.tr,
+              value: formatMoney(1845000),
+              icon: Icons.payments_rounded,
+              accent: ClinicColors.green,
+              soft: ClinicColors.greenSoft,
+              trend: const [0.25, 0.42, 0.38, 0.6, 0.74, 0.9],
+            ),
+            right: MetricCard(
+              label: 'outstanding'.tr,
+              value: formatMoney(326000),
+              icon: Icons.account_balance_wallet_rounded,
+              accent: ClinicColors.red,
+              soft: ClinicColors.redSoft,
+              trend: const [0.85, 0.72, 0.66, 0.52, 0.44, 0.3],
+            ),
           ),
           const SizedBox(height: Space.md),
-          Row(
-            children: [
-              const Expanded(
-                child: MetricCard(
-                  label: 'No-show rate',
-                  value: '8%',
-                  icon: Icons.person_off_rounded,
-                  accent: ClinicColors.amber,
-                  soft: ClinicColors.amberSoft,
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              const Expanded(
-                child: MetricCard(
-                  label: 'Avg. wait',
-                  value: '14 min',
-                  icon: Icons.timer_rounded,
-                  accent: ClinicColors.blue,
-                  soft: ClinicColors.blueSoft,
-                ),
-              ),
-            ],
+          const EqualMetricRow(
+            left: MetricCard(
+              label: 'No-show rate',
+              value: '8%',
+              icon: Icons.person_off_rounded,
+              accent: ClinicColors.amber,
+              soft: ClinicColors.amberSoft,
+              trend: [0.6, 0.5, 0.55, 0.42, 0.36, 0.3],
+            ),
+            right: MetricCard(
+              label: 'Avg. wait',
+              value: '14 min',
+              icon: Icons.timer_rounded,
+              accent: ClinicColors.blue,
+              soft: ClinicColors.blueSoft,
+              trend: [0.7, 0.62, 0.58, 0.48, 0.4, 0.34],
+            ),
           ),
           const SizedBox(height: Space.xl),
           const SectionHeader(
@@ -391,7 +448,7 @@ class _BarChartPainter extends CustomPainter {
           ..shader = const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [ClinicColors.teal, ClinicColors.navySoft],
+            colors: [ClinicColors.mint, ClinicColors.tealDark],
           ).createShader(rect.outerRect),
       );
       final valuePainter = TextPainter(
@@ -498,7 +555,7 @@ class StaffScreen extends StatelessWidget {
     final data = Get.find<ClinicData>();
     if (data.isLive) return const _LiveStaffScreen();
     return ClinicPage(
-      title: 'Staff & roles',
+      title: 'staff_roles'.tr,
       subtitle: 'Access is permission-checked on the server',
       children: [
         PremiumCard(
@@ -623,15 +680,16 @@ class SettingsScreen extends StatelessWidget {
           child: Row(
             children: [
               AvatarBadge(
-                  initials: shell.isLive && shell.session?.user != null
-                      ? shell.session!.user!.displayName
-                          .split(' ')
-                          .map((e) => e.isEmpty ? '' : e[0])
-                          .take(2)
-                          .join()
-                          .toUpperCase()
-                      : 'FR',
-                  size: 54,),
+                initials: shell.isLive && shell.session?.user != null
+                    ? shell.session!.user!.displayName
+                        .split(' ')
+                        .map((e) => e.isEmpty ? '' : e[0])
+                        .take(2)
+                        .join()
+                        .toUpperCase()
+                    : 'FR',
+                size: 54,
+              ),
               const SizedBox(width: Space.lg),
               Expanded(
                 child: Obx(
@@ -748,7 +806,7 @@ class NotificationsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = Get.find<ClinicData>();
     return ClinicPage(
-      title: 'Notifications',
+      title: 'notifications'.tr,
       subtitle: data.isLive
           ? 'Queue, reminder and result notifications'
           : 'Demo notification centre',
@@ -767,18 +825,25 @@ class NotificationsScreen extends StatelessWidget {
                   PremiumCard(
                     child: Row(
                       children: [
-                        const Icon(Icons.notifications_rounded,
-                            color: ClinicColors.tealDark,),
+                        const Icon(
+                          Icons.notifications_rounded,
+                          color: ClinicColors.tealDark,
+                        ),
                         const SizedBox(width: Space.md),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(item.title,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,),),
-                              Text('${item.channel} · ${item.status}',
-                                  style: Theme.of(context).textTheme.bodySmall,),
+                              Text(
+                                item.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                '${item.channel} · ${item.status}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                             ],
                           ),
                         ),
@@ -852,16 +917,22 @@ class _LiveStaffScreenState extends State<_LiveStaffScreen> {
               items: const [
                 DropdownMenuItem(value: 'doctor', child: Text('Doctor')),
                 DropdownMenuItem(
-                    value: 'receptionist', child: Text('Receptionist'),),
+                  value: 'receptionist',
+                  child: Text('Receptionist'),
+                ),
                 DropdownMenuItem(value: 'nurse', child: Text('Nurse')),
                 DropdownMenuItem(
-                    value: 'billing_officer', child: Text('Billing'),),
+                  value: 'billing_officer',
+                  child: Text('Billing'),
+                ),
                 DropdownMenuItem(
-                    value: 'diagnostic_technician',
-                    child: Text('Diagnostic technician'),),
+                  value: 'diagnostic_technician',
+                  child: Text('Diagnostic technician'),
+                ),
                 DropdownMenuItem(
-                    value: 'clinic_administrator',
-                    child: Text('Administrator'),),
+                  value: 'clinic_administrator',
+                  child: Text('Administrator'),
+                ),
               ],
               onChanged: (value) => role = value ?? role,
             ),
@@ -896,7 +967,7 @@ class _LiveStaffScreenState extends State<_LiveStaffScreen> {
   @override
   Widget build(BuildContext context) {
     return ClinicPage(
-      title: 'Staff & roles',
+      title: 'staff_roles'.tr,
       subtitle: 'Access is permission-checked on the server',
       children: [
         if (_loading)

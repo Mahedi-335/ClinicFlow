@@ -85,30 +85,27 @@ class _BillingScreenState extends State<BillingScreen> {
           subtitle: 'Server-calculated totals · traceable payments',
         ),
         const SizedBox(height: Space.lg),
-        Row(
-          children: [
-            Expanded(
-              child: MetricCard(
-                label: Get.find<ClinicData>().isLive
-                    ? 'Collected'
-                    : 'Collected (demo list)',
-                value: formatMoney(revenue),
-                icon: Icons.payments_rounded,
-                accent: ClinicColors.green,
-                soft: ClinicColors.greenSoft,
-              ),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: MetricCard(
-                label: 'outstanding'.tr,
-                value: formatMoney(outstanding),
-                icon: Icons.account_balance_wallet_rounded,
-                accent: ClinicColors.red,
-                soft: ClinicColors.redSoft,
-              ),
-            ),
-          ],
+        _MoneyHero(revenue: revenue, outstanding: outstanding),
+        const SizedBox(height: Space.md),
+        EqualMetricRow(
+          left: MetricCard(
+            label: Get.find<ClinicData>().isLive
+                ? 'Collected'
+                : 'Collected (demo list)',
+            value: formatMoney(revenue),
+            icon: Icons.payments_rounded,
+            accent: ClinicColors.green,
+            soft: ClinicColors.greenSoft,
+            trend: const [0.25, 0.4, 0.38, 0.6, 0.72, 0.88],
+          ),
+          right: MetricCard(
+            label: 'outstanding'.tr,
+            value: formatMoney(outstanding),
+            icon: Icons.account_balance_wallet_rounded,
+            accent: ClinicColors.red,
+            soft: ClinicColors.redSoft,
+            trend: const [0.85, 0.75, 0.68, 0.55, 0.45, 0.32],
+          ),
         ),
         const SizedBox(height: Space.lg),
         for (final invoice in _invoices) ...[
@@ -154,6 +151,8 @@ class _BillingScreenState extends State<BillingScreen> {
                     _chip(invoice),
                   ],
                 ),
+                const SizedBox(height: Space.md),
+                _BalanceBar(invoice: invoice),
                 const SizedBox(height: Space.md),
                 Row(
                   children: [
@@ -304,18 +303,26 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
         if (_invoice.balanceMinor > 0) ...[
           const SectionHeader(title: 'Record payment'),
           const SizedBox(height: Space.md),
-          Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
-            children: [
-              for (final (label, icon) in _methods)
-                ChoiceChip(
-                  avatar: Icon(icon, size: 17),
-                  label: Text(label),
-                  selected: _method == label,
-                  onSelected: (_) => setState(() => _method = label),
-                ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final tileWidth = (constraints.maxWidth - Space.md) / 2;
+              return Wrap(
+                spacing: Space.md,
+                runSpacing: Space.md,
+                children: [
+                  for (final (label, icon) in _methods)
+                    SizedBox(
+                      width: tileWidth,
+                      child: _MethodTile(
+                        label: label,
+                        icon: icon,
+                        selected: _method == label,
+                        onTap: () => setState(() => _method = label),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: Space.md),
           TextField(
@@ -365,7 +372,8 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                         });
                       }
                       showClinicSnack(
-                          'Refund requested. Approval is traceable.',);
+                        'Refund requested. Approval is traceable.',
+                      );
                     } on ApiException catch (e) {
                       showClinicSnack(e.message);
                     }
@@ -504,6 +512,35 @@ class ReceiptScreen extends StatelessWidget {
                 bold: true,
               ),
               const SizedBox(height: Space.xl),
+              if (invoice.balanceMinor <= 0)
+                Center(
+                  child: Transform.rotate(
+                    angle: -0.08,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: ClinicColors.green,
+                          width: 2.4,
+                        ),
+                      ),
+                      child: const Text(
+                        'PAID',
+                        style: TextStyle(
+                          color: ClinicColors.green,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 3,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: Space.lg),
               const Text(
                 'Thank you. Please keep this receipt.',
                 textAlign: TextAlign.center,
@@ -534,6 +571,204 @@ class ReceiptScreen extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _MoneyHero extends StatelessWidget {
+  const _MoneyHero({required this.revenue, required this.outstanding});
+
+  final int revenue;
+  final int outstanding;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = revenue + outstanding;
+    final fraction = total == 0 ? 0.0 : revenue / total;
+    return Container(
+      padding: const EdgeInsets.all(Space.xl),
+      decoration: BoxDecoration(
+        gradient: heroGradient,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: ClinicColors.navy.withValues(alpha: 0.26),
+            blurRadius: 26,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Stack(
+          children: [
+            const Positioned.fill(child: PulseMotif(opacity: 0.7)),
+            Row(
+              children: [
+                ProgressRing(
+                  fraction: fraction,
+                  center: '${(fraction * 100).round()}%',
+                  caption: 'collected',
+                  size: 92,
+                ),
+                const SizedBox(width: Space.xl),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Collected',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          formatMoney(revenue),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.6,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Outstanding ${formatMoney(outstanding)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.82),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BalanceBar extends StatelessWidget {
+  const _BalanceBar({required this.invoice});
+
+  final Invoice invoice;
+
+  @override
+  Widget build(BuildContext context) {
+    final fraction = invoice.totalMinor == 0
+        ? 0.0
+        : (invoice.paidMinor / invoice.totalMinor).clamp(0.0, 1.0);
+    return Semantics(
+      label: '${(fraction * 100).round()} percent paid',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.pill),
+            child: LinearProgressIndicator(
+              value: fraction,
+              minHeight: 9,
+              backgroundColor: ClinicColors.surface,
+              valueColor: AlwaysStoppedAnimation(
+                fraction >= 1 ? ClinicColors.green : ClinicColors.teal,
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '${(fraction * 100).round()}% paid',
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: ClinicColors.slate,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MethodTile extends StatelessWidget {
+  const _MethodTile({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            height: 64,
+            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+            decoration: BoxDecoration(
+              gradient: selected ? heroGradient : null,
+              color: selected ? null : Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: selected ? Colors.transparent : ClinicColors.cardBorder,
+              ),
+              boxShadow: selected ? softShadow(0.16) : softShadow(0.03),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 22,
+                  color: selected ? ClinicColors.mint : ClinicColors.tealDark,
+                ),
+                const SizedBox(width: Space.md),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: selected ? Colors.white : ClinicColors.ink,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  const Icon(
+                    Icons.check_circle_rounded,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

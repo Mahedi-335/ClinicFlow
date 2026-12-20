@@ -91,7 +91,8 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
     final entry = _serving;
     if (entry == null) {
       showClinicSnack(
-          'Call a patient from the queue first, then start consultation.',);
+        'Call a patient from the queue first, then start consultation.',
+      );
       return null;
     }
     try {
@@ -240,36 +241,70 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
               : 'Token A-014 · Room 3 · encounter in progress',
         ),
         const SizedBox(height: Space.lg),
-        PremiumCard(
-          child: Row(
-            children: [
-              AvatarBadge(initials: patient.initials, size: 54),
-              const SizedBox(width: Space.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        Container(
+          padding: const EdgeInsets.all(Space.xl),
+          decoration: BoxDecoration(
+            gradient: heroGradient,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: ClinicColors.navy.withValues(alpha: 0.26),
+                blurRadius: 26,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Stack(
+              children: [
+                const Positioned.fill(child: PulseMotif(opacity: 0.7)),
+                Row(
                   children: [
-                    Text(
-                      patient.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Text(
-                      '${patient.patientNumber} · ${patient.ageLabel} · '
-                      '${patient.sex} · ${patient.bloodGroup}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    Text(
-                      'Conditions: ${patient.conditions.join(', ')}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                    AvatarBadge(initials: patient.initials, size: 58),
+                    const SizedBox(width: Space.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            patient.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${patient.patientNumber} · ${patient.ageLabel} · '
+                            '${patient.sex} · ${patient.bloodGroup}',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (patient.conditions.isNotEmpty)
+                            Text(
+                              'Conditions: ${patient.conditions.join(', ')}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.75),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: Space.md),
@@ -413,17 +448,36 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
         PremiumCard(
           child: Row(
             children: [
-              const Icon(
-                Icons.monitor_weight_rounded,
-                color: ClinicColors.tealDark,
+              ProgressRing(
+                fraction: bmi == null ? 0 : (bmi / 40).clamp(0.0, 1.0),
+                center: bmi == null ? '—' : bmi.toStringAsFixed(1),
+                caption: 'BMI',
+                size: 76,
+                color: ClinicColors.teal,
+                trackColor: ClinicColors.tealSoft,
+                centerColor: ClinicColors.ink,
+                captionColor: ClinicColors.slate,
               ),
-              const SizedBox(width: Space.md),
+              const SizedBox(width: Space.lg),
               Expanded(
-                child: Text(
-                  bmi == null
-                      ? 'BMI — enter weight and height'
-                      : 'BMI ${bmi.toStringAsFixed(1)}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      bmi == null
+                          ? 'BMI — enter weight and height'
+                          : 'Body mass index',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: ClinicColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Healthy range 18.5 – 24.9',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ),
               ),
               if (bmi != null)
@@ -451,9 +505,11 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _encounterId == null ? _ensureEncounter : null,
                   icon: const Icon(Icons.play_circle_rounded),
-                  label: Text(_encounterId == null
-                      ? 'Start consultation'
-                      : 'Consultation started',),
+                  label: Text(
+                    _encounterId == null
+                        ? 'Start consultation'
+                        : 'Consultation started',
+                  ),
                 ),
               ),
               const SizedBox(width: Space.md),
@@ -497,9 +553,32 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
         PremiumCard(
           child: Row(
             children: [
-              Icon(
-                _signed ? Icons.verified_rounded : Icons.edit_note_rounded,
-                color: _signed ? ClinicColors.green : ClinicColors.amber,
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: _signed
+                      ? const LinearGradient(
+                          colors: [ClinicColors.green, ClinicColors.mint],
+                        )
+                      : const LinearGradient(
+                          colors: [ClinicColors.amber, ClinicColors.gold],
+                        ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: (_signed ? ClinicColors.green : ClinicColors.amber)
+                          .withValues(alpha: 0.35),
+                      blurRadius: 14,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  _signed ? Icons.verified_rounded : Icons.edit_note_rounded,
+                  color: Colors.white,
+                  size: 24,
+                ),
               ),
               const SizedBox(width: Space.md),
               Expanded(
@@ -538,10 +617,12 @@ class _DoctorWorkspaceScreenState extends State<DoctorWorkspaceScreen> {
         const SizedBox(height: Space.md),
         if (role.canPrescribe)
           OutlinedButton.icon(
-            onPressed: () => Get.to<void>(() => PrescriptionBuilderScreen(
-                  encounterId: _encounterId,
-                  patient: patient,
-                ),),
+            onPressed: () => Get.to<void>(
+              () => PrescriptionBuilderScreen(
+                encounterId: _encounterId,
+                patient: patient,
+              ),
+            ),
             icon: const Icon(Icons.medication_rounded),
             label: const Text('Open prescription builder'),
           ),
@@ -573,7 +654,8 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
   Future<void> _signLive() async {
     if (widget.encounterId == null) {
       showClinicSnack(
-          'Start the consultation first, then sign the prescription.',);
+        'Start the consultation first, then sign the prescription.',
+      );
       return;
     }
     setState(() => _busy = true);
@@ -623,7 +705,8 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
       await _data.drafts.clear('prescription');
       if (mounted) setState(() => _signed = true);
       showClinicSnack(
-          'Prescription ${_prescriptionNumber!.isEmpty ? '' : '$_prescriptionNumber '}signed.',);
+        'Prescription ${_prescriptionNumber!.isEmpty ? '' : '$_prescriptionNumber '}signed.',
+      );
     } on ApiException catch (e) {
       showClinicSnack(e.message);
     } finally {
@@ -640,7 +723,8 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
       final data =
           await _data.repositories.prescriptionPrintData(_prescriptionId!);
       showClinicSnack(
-          'Print data ready: ${data['prescriptionNumber'] ?? _prescriptionNumber ?? ''}',);
+        'Print data ready: ${data['prescriptionNumber'] ?? _prescriptionNumber ?? ''}',
+      );
     } on ApiException catch (e) {
       showClinicSnack(e.message);
     }
@@ -816,6 +900,8 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
             ],
           ),
           const SizedBox(height: Space.md),
+          _FrequencyVisual(frequency: _frequency),
+          const SizedBox(height: Space.md),
           const Text('Duration', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: Space.sm),
           Wrap(
@@ -871,7 +957,8 @@ class _PrescriptionBuilderScreenState extends State<PrescriptionBuilderScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => showClinicSnack(
-                      'Use Print to share the signed prescription PDF from print data.',),
+                    'Use Print to share the signed prescription PDF from print data.',
+                  ),
                   icon: const Icon(Icons.share_rounded),
                   label: const Text('Share'),
                 ),
@@ -894,10 +981,15 @@ class _PrescriptionPreview extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(Space.xl),
       decoration: BoxDecoration(
-        color: Colors.white,
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFF2FAF9), Colors.white, Colors.white],
+          stops: [0, 0.18, 1],
+        ),
         borderRadius: BorderRadius.circular(Radii.card),
         border: Border.all(color: ClinicColors.cardBorder),
-        boxShadow: softShadow(),
+        boxShadow: softShadow(0.10),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -978,6 +1070,25 @@ class _PrescriptionPreview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                if (signed)
+                  Container(
+                    width: 54,
+                    height: 54,
+                    margin: const EdgeInsets.only(bottom: Space.sm),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: heroGradient,
+                      border: Border.all(
+                        color: ClinicColors.mint.withValues(alpha: 0.6),
+                        width: 2,
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.verified_rounded,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                  ),
                 Text(
                   signed ? 'Dr. Farhana Rahman' : 'Signature pending',
                   style: TextStyle(
@@ -993,6 +1104,86 @@ class _PrescriptionPreview extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Morning / noon / night visual for 1+0+1 style frequencies.
+class _FrequencyVisual extends StatelessWidget {
+  const _FrequencyVisual({required this.frequency});
+
+  final String frequency;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = frequency.split('+');
+    final doses = parts.length == 3
+        ? parts.map((e) => int.tryParse(e.trim()) ?? 0).toList()
+        : switch (frequency) {
+            'BD' => [1, 0, 1],
+            'TDS' => [1, 1, 1],
+            'SOS' => [0, 0, 0],
+            _ => [1, 0, 0],
+          };
+    const slots = [
+      (Icons.wb_twilight_rounded, 'Morning'),
+      (Icons.wb_sunny_rounded, 'Noon'),
+      (Icons.nightlight_round, 'Night'),
+    ];
+    return PremiumCard(
+      padding: const EdgeInsets.all(Space.lg),
+      child: Row(
+        children: [
+          for (var i = 0; i < 3; i++) ...[
+            Expanded(
+              child: Column(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      gradient: doses[i] > 0 ? heroGradient : null,
+                      color: doses[i] > 0 ? null : ClinicColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: doses[i] > 0
+                            ? Colors.transparent
+                            : ClinicColors.cardBorder,
+                      ),
+                    ),
+                    child: Icon(
+                      slots[i].$1,
+                      color:
+                          doses[i] > 0 ? ClinicColors.mint : ClinicColors.slate,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    slots[i].$2,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color:
+                          doses[i] > 0 ? ClinicColors.ink : ClinicColors.slate,
+                    ),
+                  ),
+                  Text(
+                    doses[i] > 0 ? '${doses[i]} dose' : '—',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            if (i < 2)
+              const Icon(
+                Icons.add_rounded,
+                color: ClinicColors.slate,
+                size: 18,
+              ),
+          ],
         ],
       ),
     );

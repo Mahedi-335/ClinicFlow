@@ -66,9 +66,11 @@ class _QueueScreenState extends State<QueueScreen> {
     final data = Get.find<ClinicData>();
     if (data.isLive) {
       final queueId = data.queue
-          .where((e) =>
-              e.status == QueueStatus.waiting ||
-              e.status == QueueStatus.skipped,)
+          .where(
+            (e) =>
+                e.status == QueueStatus.waiting ||
+                e.status == QueueStatus.skipped,
+          )
           .map((e) => e.queueId)
           .firstOrNull;
       if (queueId == null || queueId.isEmpty) {
@@ -139,50 +141,70 @@ class _QueueScreenState extends State<QueueScreen> {
         ),
         const SizedBox(height: Space.lg),
         Container(
-          padding: const EdgeInsets.all(Space.xl),
           decoration: BoxDecoration(
-            gradient: clinicGradient,
-            borderRadius: BorderRadius.circular(26),
-            boxShadow: softShadow(0.16),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'serving'.tr.toUpperCase(),
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      serving.isEmpty ? '—' : serving.first.token,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 38,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: ClinicColors.navy,
-                ),
-                onPressed: _callNext,
-                icon: const Icon(Icons.campaign_rounded),
-                label: Text('call_next'.tr),
+            gradient: heroGradient,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: ClinicColors.navy.withValues(alpha: 0.28),
+                blurRadius: 26,
+                offset: const Offset(0, 14),
               ),
             ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Stack(
+              children: [
+                const Positioned.fill(child: PulseMotif()),
+                Padding(
+                  padding: const EdgeInsets.all(Space.xl),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'serving'.tr.toUpperCase(),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.8),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              serving.isEmpty ? '—' : serving.first.token,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 38,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: ClinicColors.navy,
+                          minimumSize: const Size(48, 56),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                        onPressed: _callNext,
+                        icon: const Icon(Icons.campaign_rounded),
+                        label: Text('call_next'.tr),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: Space.lg),
@@ -199,8 +221,26 @@ class _QueueScreenState extends State<QueueScreen> {
                         vertical: 9,
                       ),
                       decoration: BoxDecoration(
-                        color: ClinicColors.tealSoft,
+                        gradient: entry.status == QueueStatus.called
+                            ? const LinearGradient(
+                                colors: [
+                                  ClinicColors.amberSoft,
+                                  ClinicColors.goldSoft,
+                                ],
+                              )
+                            : const LinearGradient(
+                                colors: [
+                                  ClinicColors.tealSoft,
+                                  ClinicColors.mintSoft,
+                                ],
+                              ),
                         borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: (entry.status == QueueStatus.called
+                                  ? ClinicColors.amber
+                                  : ClinicColors.teal)
+                              .withValues(alpha: 0.25),
+                        ),
                       ),
                       child: Text(
                         entry.token,
@@ -314,10 +354,12 @@ class WaitingDisplayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = Get.find<ClinicData>();
     if (data.isLive) {
-      return Obx(() => _display(
-            context,
-            data.queue.where((e) => e.status != QueueStatus.completed).toList(),
-          ),);
+      return Obx(
+        () => _display(
+          context,
+          data.queue.where((e) => e.status != QueueStatus.completed).toList(),
+        ),
+      );
     }
     return _display(
       context,
@@ -336,100 +378,204 @@ class WaitingDisplayScreen extends StatelessWidget {
     );
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: clinicGradient),
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.xl),
-            children: [
-              Row(
+        decoration: const BoxDecoration(gradient: heroGradient),
+        child: Stack(
+          children: [
+            const Positioned.fill(child: PulseMotif(opacity: 0.9)),
+            SafeArea(
+              child: ListView(
+                padding: const EdgeInsets.all(Space.xl),
                 children: [
-                  const BrandMark(size: 48),
-                  const SizedBox(width: Space.md),
-                  const Expanded(
-                    child: Text(
-                      'ClinicFlow',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
+                  Row(
+                    children: [
+                      const BrandMark(size: 48),
+                      const SizedBox(width: Space.md),
+                      const Expanded(
+                        child: Text(
+                          'ClinicFlow',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
+                      IconButton(
+                        tooltip: 'Close display',
+                        onPressed: () => Get.back<void>(),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: Space.xxl),
+                  Text(
+                    'NOW SERVING',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 2,
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Close display',
-                    onPressed: () => Get.back<void>(),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  const SizedBox(height: Space.md),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: Space.xxl,
+                      horizontal: Space.xl,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Colors.white.withValues(alpha: 0.18),
+                          Colors.white.withValues(alpha: 0.06),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(36),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.34),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: ClinicColors.mint.withValues(alpha: 0.22),
+                          blurRadius: 44,
+                          offset: const Offset(0, 18),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        _PulseRings(
+                          child: Text(
+                            serving.isEmpty ? '—' : serving.first.token,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 84,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1,
+                              height: 1,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: Space.lg),
+                        Text(
+                          serving.isEmpty
+                              ? 'Please wait'
+                              : '${serving.first.practitionerName} · ${serving.first.room}',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.88),
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: Space.xl),
+                  if (called.isNotEmpty)
+                    _DisplayRow(
+                      label: 'called'.tr,
+                      tokens: called.map((e) => e.token).toList(),
+                      highlight: true,
+                    ),
+                  const SizedBox(height: Space.lg),
+                  _DisplayRow(
+                    label: 'waiting'.tr,
+                    tokens: waiting.map((e) => e.token).toList(),
+                  ),
+                  const SizedBox(height: Space.xl),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.lock_rounded,
+                        size: 15,
+                        color: Colors.white.withValues(alpha: 0.75),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Token numbers only — patient names are never shown here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.75),
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: Space.xxl),
-              Text(
-                'NOW SERVING',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.8),
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 2,
-                ),
-              ),
-              const SizedBox(height: Space.md),
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: Space.xxl),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(32),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.30),
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      serving.isEmpty ? '—' : serving.first.token,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 84,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -1,
-                      ),
-                    ),
-                    Text(
-                      serving.isEmpty
-                          ? 'Please wait'
-                          : '${serving.first.practitionerName} · ${serving.first.room}',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.88),
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: Space.xl),
-              if (called.isNotEmpty)
-                _DisplayRow(
-                  label: 'called'.tr,
-                  tokens: called.map((e) => e.token).toList(),
-                  highlight: true,
-                ),
-              const SizedBox(height: Space.lg),
-              _DisplayRow(
-                label: 'waiting'.tr,
-                tokens: waiting.map((e) => e.token).toList(),
-              ),
-              const SizedBox(height: Space.xl),
-              Text(
-                'Token numbers only — patient names are never shown here.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.75),
-                  fontSize: 12.5,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+/// Animated expanding rings behind the serving token.
+class _PulseRings extends StatefulWidget {
+  const _PulseRings({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PulseRings> createState() => _PulseRingsState();
+}
+
+class _PulseRingsState extends State<_PulseRings>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            for (var i = 0; i < 3; i++)
+              Builder(
+                builder: (context) {
+                  final t = (_controller.value + i / 3) % 1.0;
+                  final size = 150 + 110 * t;
+                  return Container(
+                    width: size,
+                    height: size * 0.72,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color:
+                            ClinicColors.mint.withValues(alpha: 0.34 * (1 - t)),
+                        width: 2,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            child!,
+          ],
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
+        child: widget.child,
       ),
     );
   }

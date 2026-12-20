@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../app/theme.dart';
@@ -21,27 +24,143 @@ class BrandMark extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: onDark
               ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                   colors: [
-                    Colors.white.withValues(alpha: 0.20),
-                    Colors.white.withValues(alpha: 0.08),
+                    Colors.white.withValues(alpha: 0.24),
+                    Colors.white.withValues(alpha: 0.07),
                   ],
                 )
-              : clinicGradient,
+              : heroGradient,
           borderRadius: BorderRadius.circular(size * 0.32),
           border: Border.all(
             color: onDark
-                ? Colors.white.withValues(alpha: 0.35)
+                ? Colors.white.withValues(alpha: 0.38)
                 : Colors.transparent,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: ClinicColors.teal.withValues(alpha: onDark ? 0.35 : 0.28),
+              blurRadius: size * 0.36,
+              offset: Offset(0, size * 0.14),
+            ),
+          ],
         ),
-        child: Icon(
-          Icons.monitor_heart_rounded,
-          color: Colors.white,
-          size: size * 0.56,
+        child: CustomPaint(
+          painter: _ShieldPulsePainter(),
+          size: Size.square(size),
         ),
       ),
     );
   }
+}
+
+class _ShieldPulsePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final shield = Path()
+      ..moveTo(w * 0.50, w * 0.16)
+      ..lineTo(w * 0.76, w * 0.26)
+      ..lineTo(w * 0.76, w * 0.50)
+      ..quadraticBezierTo(w * 0.76, w * 0.72, w * 0.50, w * 0.86)
+      ..quadraticBezierTo(w * 0.24, w * 0.72, w * 0.24, w * 0.50)
+      ..lineTo(w * 0.24, w * 0.26)
+      ..close();
+    canvas.drawPath(
+      shield,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.055
+        ..strokeJoin = StrokeJoin.round
+        ..color = Colors.white,
+    );
+    final pulse = Path()
+      ..moveTo(w * 0.33, w * 0.52)
+      ..lineTo(w * 0.44, w * 0.52)
+      ..lineTo(w * 0.50, w * 0.38)
+      ..lineTo(w * 0.57, w * 0.64)
+      ..lineTo(w * 0.62, w * 0.52)
+      ..lineTo(w * 0.68, w * 0.52);
+    canvas.drawPath(
+      pulse,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.06
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = ClinicColors.mint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Subtle ECG pulse line + soft mesh glows used inside hero headers.
+class PulseMotif extends StatelessWidget {
+  const PulseMotif({super.key, this.opacity = 0.5});
+
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: CustomPaint(
+        painter: _PulseMotifPainter(opacity),
+        size: Size.infinite,
+      ),
+    );
+  }
+}
+
+class _PulseMotifPainter extends CustomPainter {
+  _PulseMotifPainter(this.opacity);
+
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final glow = Paint()
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 42);
+    glow.color = ClinicColors.mint.withValues(alpha: 0.20 * opacity);
+    canvas.drawCircle(
+      Offset(size.width * 0.92, size.height * 0.05),
+      size.width * 0.34,
+      glow,
+    );
+    glow.color = ClinicColors.sky.withValues(alpha: 0.14 * opacity);
+    canvas.drawCircle(
+      Offset(size.width * 0.08, size.height * 1.05),
+      size.width * 0.30,
+      glow,
+    );
+    final y = size.height * 0.82;
+    final path = Path()..moveTo(-10, y);
+    final step = size.width / 6;
+    for (var i = 0; i < 6; i++) {
+      final x = step * i;
+      path
+        ..lineTo(x + step * 0.42, y)
+        ..lineTo(x + step * 0.52, y - size.height * 0.16)
+        ..lineTo(x + step * 0.62, y + size.height * 0.10)
+        ..lineTo(x + step * 0.70, y);
+    }
+    path.lineTo(size.width + 10, y);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = ClinicColors.mint.withValues(alpha: 0.34 * opacity),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PulseMotifPainter old) =>
+      old.opacity != opacity;
 }
 
 class GradientHeader extends StatelessWidget {
@@ -62,57 +181,76 @@ class GradientHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, 0),
-      padding: const EdgeInsets.all(Space.xl),
       decoration: BoxDecoration(
-        gradient: clinicGradient,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: softShadow(0.16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const BrandMark(size: 46),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.84),
-                        fontSize: 13,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (trailing != null) ...[
-                const SizedBox(width: Space.sm),
-                trailing!,
-              ],
-            ],
+        gradient: heroGradient,
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: [
+          BoxShadow(
+            color: ClinicColors.navy.withValues(alpha: 0.28),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
           ),
-          if (child != null) ...[const SizedBox(height: Space.lg), child!],
         ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: Stack(
+          children: [
+            const Positioned.fill(child: PulseMotif()),
+            Padding(
+              padding: const EdgeInsets.all(Space.xl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const BrandMark(size: 46),
+                      const SizedBox(width: Space.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              subtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.84),
+                                fontSize: 13,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (trailing != null) ...[
+                        const SizedBox(width: Space.sm),
+                        trailing!,
+                      ],
+                    ],
+                  ),
+                  if (child != null) ...[
+                    const SizedBox(height: Space.lg),
+                    child!,
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -162,6 +300,15 @@ class SectionHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Container(
+          width: 4,
+          height: 26,
+          margin: const EdgeInsets.only(top: 2, right: Space.md),
+          decoration: BoxDecoration(
+            gradient: tealGradient,
+            borderRadius: BorderRadius.circular(Radii.pill),
+          ),
+        ),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -203,10 +350,14 @@ class PremiumCard extends StatelessWidget {
     final content = Padding(padding: padding, child: child);
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.white, Color(0xFFF8FBFD)],
+        ),
         borderRadius: BorderRadius.circular(Radii.card),
         border: Border.all(color: ClinicColors.cardBorder),
-        boxShadow: softShadow(),
+        boxShadow: softShadow(0.06),
       ),
       child: onTap == null
           ? content
@@ -230,6 +381,7 @@ class MetricCard extends StatelessWidget {
     required this.icon,
     this.accent = ClinicColors.teal,
     this.soft = ClinicColors.tealSoft,
+    this.trend,
   });
 
   final String label;
@@ -237,6 +389,9 @@ class MetricCard extends StatelessWidget {
   final IconData icon;
   final Color accent;
   final Color soft;
+
+  /// Optional mini trend (0..1 values) drawn as a soft sparkline.
+  final List<double>? trend;
 
   @override
   Widget build(BuildContext context) {
@@ -246,15 +401,32 @@ class MetricCard extends StatelessWidget {
         padding: const EdgeInsets.all(Space.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.start,
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: soft,
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: Icon(icon, color: accent, size: 21),
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [soft, soft.withValues(alpha: 0.55)],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: accent.withValues(alpha: 0.18)),
+                  ),
+                  child: Icon(icon, color: accent, size: 22),
+                ),
+                const Spacer(),
+                if (trend != null)
+                  SizedBox(
+                    width: 52,
+                    height: 26,
+                    child: CustomPaint(painter: _SparkPainter(trend!, accent)),
+                  ),
+              ],
             ),
             const SizedBox(height: Space.md),
             FittedBox(
@@ -263,23 +435,337 @@ class MetricCard extends StatelessWidget {
               child: Text(
                 value,
                 style: const TextStyle(
-                  fontSize: 25,
+                  fontSize: 26,
                   fontWeight: FontWeight.w800,
                   color: ClinicColors.ink,
-                  letterSpacing: -0.5,
+                  letterSpacing: -0.6,
+                  height: 1.05,
                 ),
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 3),
             Text(
               label,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: ClinicColors.slate, fontSize: 12.5),
+              style: const TextStyle(
+                color: ClinicColors.slate,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
+              ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SparkPainter extends CustomPainter {
+  _SparkPainter(this.values, this.color);
+
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+    final path = Path();
+    for (var i = 0; i < values.length; i++) {
+      final x = size.width * i / (values.length - 1);
+      final y = size.height * (1 - values[i].clamp(0.0, 1.0) * 0.85) - 2;
+      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+    }
+    final fill = Path.from(path)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(fill, Paint()..color = color.withValues(alpha: 0.14));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SparkPainter old) =>
+      old.values != values || old.color != color;
+}
+
+/// Two metric tiles forced to identical height — no unequal blocks.
+class EqualMetricRow extends StatelessWidget {
+  const EqualMetricRow({super.key, required this.left, required this.right});
+
+  final Widget left;
+  final Widget right;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: left),
+          const SizedBox(width: Space.md),
+          Expanded(child: right),
+        ],
+      ),
+    );
+  }
+}
+
+/// Circular progress ring with centred label (today summary, BMI, balance).
+class ProgressRing extends StatelessWidget {
+  const ProgressRing({
+    super.key,
+    required this.fraction,
+    required this.center,
+    this.caption,
+    this.size = 92,
+    this.color = ClinicColors.mint,
+    this.trackColor,
+    this.centerColor = Colors.white,
+    this.captionColor,
+  });
+
+  final double fraction;
+  final String center;
+  final String? caption;
+  final double size;
+  final Color color;
+  final Color? trackColor;
+  final Color centerColor;
+  final Color? captionColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '$center ${caption ?? ''}',
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CustomPaint(
+              size: Size.square(size),
+              painter: _RingPainter(
+                fraction.clamp(0.0, 1.0),
+                color,
+                trackColor ?? Colors.white.withValues(alpha: 0.18),
+              ),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    center,
+                    style: TextStyle(
+                      color: centerColor,
+                      fontSize: size * 0.24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                      height: 1,
+                    ),
+                  ),
+                  if (caption != null)
+                    Text(
+                      caption!,
+                      style: TextStyle(
+                        color:
+                            captionColor ?? centerColor.withValues(alpha: 0.75),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter(this.fraction, this.color, this.track);
+
+  final double fraction;
+  final Color color;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final stroke = size.width * 0.09;
+    canvas.drawArc(
+      rect.deflate(stroke / 2),
+      0,
+      math.pi * 2,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..color = track,
+    );
+    canvas.drawArc(
+      rect.deflate(stroke / 2),
+      -math.pi / 2,
+      math.pi * 2 * fraction,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _RingPainter old) =>
+      old.fraction != fraction || old.color != color;
+}
+
+/// Horizontal pipeline: order → collect → processing → result → authorize.
+class PipelineStepper extends StatelessWidget {
+  const PipelineStepper({
+    super.key,
+    required this.steps,
+    required this.currentIndex,
+    this.critical = false,
+  });
+
+  final List<String> steps;
+
+  /// Index of the active step; steps before it are complete.
+  final int currentIndex;
+  final bool critical;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Progress: ${steps[currentIndex.clamp(0, steps.length - 1)]}',
+      child: Row(
+        children: [
+          for (var i = 0; i < steps.length; i++) ...[
+            Expanded(
+              child: Column(
+                children: [
+                  Container(
+                    width: 26,
+                    height: 26,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: i < currentIndex
+                          ? tealGradient
+                          : i == currentIndex
+                              ? LinearGradient(
+                                  colors: critical
+                                      ? const [
+                                          ClinicColors.red,
+                                          Color(0xFFE5484D),
+                                        ]
+                                      : const [
+                                          ClinicColors.navy,
+                                          ClinicColors.tealDark,
+                                        ],
+                                )
+                              : null,
+                      color: i > currentIndex ? ClinicColors.surface : null,
+                      border: Border.all(
+                        color: i > currentIndex
+                            ? ClinicColors.cardBorder
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: Icon(
+                      i < currentIndex
+                          ? Icons.check_rounded
+                          : critical && i == currentIndex
+                              ? Icons.priority_high_rounded
+                              : Icons.circle,
+                      size: i < currentIndex ? 15 : 8,
+                      color:
+                          i > currentIndex ? ClinicColors.slate : Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    steps[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight:
+                          i == currentIndex ? FontWeight.w800 : FontWeight.w600,
+                      color: i == currentIndex
+                          ? ClinicColors.ink
+                          : ClinicColors.slate,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (i < steps.length - 1)
+              Container(
+                width: 14,
+                height: 3,
+                margin: const EdgeInsets.only(bottom: 22),
+                decoration: BoxDecoration(
+                  color: i < currentIndex
+                      ? ClinicColors.teal
+                      : ClinicColors.cardBorder,
+                  borderRadius: BorderRadius.circular(Radii.pill),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Fade + rise entrance with optional stagger delay.
+class AnimatedEntrance extends StatelessWidget {
+  const AnimatedEntrance({
+    super.key,
+    required this.child,
+    this.delay = Duration.zero,
+  });
+
+  final Widget child;
+  final Duration delay;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 480) + delay,
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        final t = delay == Duration.zero
+            ? value
+            : ((value - delay.inMilliseconds / 480).clamp(0.0, 1.0));
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 14 * (1 - t)),
+            child: child,
+          ),
+        );
+      },
+      child: child,
     );
   }
 }
@@ -302,88 +788,88 @@ class StatusChip extends StatelessWidget {
   factory StatusChip.appointment(AppointmentStatus status) {
     return switch (status) {
       AppointmentStatus.requested => StatusChip(
-        label: 'requested'.tr,
-        icon: Icons.schedule_rounded,
-        color: ClinicColors.violet,
-        soft: ClinicColors.violetSoft,
-      ),
+          label: 'requested'.tr,
+          icon: Icons.schedule_rounded,
+          color: ClinicColors.violet,
+          soft: ClinicColors.violetSoft,
+        ),
       AppointmentStatus.confirmed => StatusChip(
-        label: 'confirmed'.tr,
-        icon: Icons.event_available_rounded,
-        color: ClinicColors.blue,
-        soft: ClinicColors.blueSoft,
-      ),
+          label: 'confirmed'.tr,
+          icon: Icons.event_available_rounded,
+          color: ClinicColors.blue,
+          soft: ClinicColors.blueSoft,
+        ),
       AppointmentStatus.checkedIn => StatusChip(
-        label: 'checked_in'.tr,
-        icon: Icons.how_to_reg_rounded,
-        color: ClinicColors.tealDark,
-        soft: ClinicColors.tealSoft,
-      ),
+          label: 'checked_in'.tr,
+          icon: Icons.how_to_reg_rounded,
+          color: ClinicColors.tealDark,
+          soft: ClinicColors.tealSoft,
+        ),
       AppointmentStatus.inProgress => StatusChip(
-        label: 'in_progress'.tr,
-        icon: Icons.medical_services_rounded,
-        color: ClinicColors.amber,
-        soft: ClinicColors.amberSoft,
-      ),
+          label: 'in_progress'.tr,
+          icon: Icons.medical_services_rounded,
+          color: ClinicColors.amber,
+          soft: ClinicColors.amberSoft,
+        ),
       AppointmentStatus.completed => StatusChip(
-        label: 'completed'.tr,
-        icon: Icons.task_alt_rounded,
-        color: ClinicColors.green,
-        soft: ClinicColors.greenSoft,
-      ),
+          label: 'completed'.tr,
+          icon: Icons.task_alt_rounded,
+          color: ClinicColors.green,
+          soft: ClinicColors.greenSoft,
+        ),
       AppointmentStatus.cancelled => StatusChip(
-        label: 'cancelled'.tr,
-        icon: Icons.cancel_rounded,
-        color: ClinicColors.red,
-        soft: ClinicColors.redSoft,
-      ),
+          label: 'cancelled'.tr,
+          icon: Icons.cancel_rounded,
+          color: ClinicColors.red,
+          soft: ClinicColors.redSoft,
+        ),
       AppointmentStatus.noShow => StatusChip(
-        label: 'no_show'.tr,
-        icon: Icons.person_off_rounded,
-        color: ClinicColors.red,
-        soft: ClinicColors.redSoft,
-      ),
+          label: 'no_show'.tr,
+          icon: Icons.person_off_rounded,
+          color: ClinicColors.red,
+          soft: ClinicColors.redSoft,
+        ),
     };
   }
 
   factory StatusChip.queue(QueueStatus status) {
     return switch (status) {
       QueueStatus.waiting => StatusChip(
-        label: 'waiting'.tr,
-        icon: Icons.hourglass_top_rounded,
-        color: ClinicColors.blue,
-        soft: ClinicColors.blueSoft,
-      ),
+          label: 'waiting'.tr,
+          icon: Icons.hourglass_top_rounded,
+          color: ClinicColors.blue,
+          soft: ClinicColors.blueSoft,
+        ),
       QueueStatus.called => StatusChip(
-        label: 'called'.tr,
-        icon: Icons.campaign_rounded,
-        color: ClinicColors.amber,
-        soft: ClinicColors.amberSoft,
-      ),
+          label: 'called'.tr,
+          icon: Icons.campaign_rounded,
+          color: ClinicColors.amber,
+          soft: ClinicColors.amberSoft,
+        ),
       QueueStatus.serving => StatusChip(
-        label: 'serving'.tr,
-        icon: Icons.medical_services_rounded,
-        color: ClinicColors.tealDark,
-        soft: ClinicColors.tealSoft,
-      ),
+          label: 'serving'.tr,
+          icon: Icons.medical_services_rounded,
+          color: ClinicColors.tealDark,
+          soft: ClinicColors.tealSoft,
+        ),
       QueueStatus.skipped => StatusChip(
-        label: 'skipped'.tr,
-        icon: Icons.skip_next_rounded,
-        color: ClinicColors.violet,
-        soft: ClinicColors.violetSoft,
-      ),
+          label: 'skipped'.tr,
+          icon: Icons.skip_next_rounded,
+          color: ClinicColors.violet,
+          soft: ClinicColors.violetSoft,
+        ),
       QueueStatus.completed => StatusChip(
-        label: 'completed'.tr,
-        icon: Icons.task_alt_rounded,
-        color: ClinicColors.green,
-        soft: ClinicColors.greenSoft,
-      ),
+          label: 'completed'.tr,
+          icon: Icons.task_alt_rounded,
+          color: ClinicColors.green,
+          soft: ClinicColors.greenSoft,
+        ),
       QueueStatus.cancelled => StatusChip(
-        label: 'cancelled'.tr,
-        icon: Icons.cancel_rounded,
-        color: ClinicColors.red,
-        soft: ClinicColors.redSoft,
-      ),
+          label: 'cancelled'.tr,
+          icon: Icons.cancel_rounded,
+          color: ClinicColors.red,
+          soft: ClinicColors.redSoft,
+        ),
     };
   }
 
@@ -432,8 +918,17 @@ class AvatarBadge extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [ClinicColors.navySoft, ClinicColors.teal],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [ClinicColors.navy, ClinicColors.tealDark, ClinicColors.mint],
         ),
+        boxShadow: [
+          BoxShadow(
+            color: ClinicColors.teal.withValues(alpha: 0.30),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
         borderRadius: BorderRadius.circular(size * 0.34),
       ),
       child: Text(
@@ -493,31 +988,31 @@ class StateView extends StatelessWidget {
   final VoidCallback? onAction;
 
   factory StateView.empty({String title = 'Nothing here yet'}) => StateView(
-    icon: Icons.inbox_rounded,
-    title: title,
-    message: 'New items will appear here as soon as they are added.',
-  );
+        icon: Icons.inbox_rounded,
+        title: title,
+        message: 'New items will appear here as soon as they are added.',
+      );
 
   factory StateView.error({VoidCallback? onRetry}) => StateView(
-    icon: Icons.cloud_off_rounded,
-    title: 'Could not load',
-    message: 'Check the connection and try again. Nothing was lost.',
-    actionLabel: 'retry'.tr,
-    onAction: onRetry,
-  );
+        icon: Icons.cloud_off_rounded,
+        title: 'Could not load',
+        message: 'Check the connection and try again. Nothing was lost.',
+        actionLabel: 'retry'.tr,
+        onAction: onRetry,
+      );
 
   factory StateView.permission() => const StateView(
-    icon: Icons.lock_rounded,
-    title: 'Not available for your role',
-    message:
-        'This section is restricted to protect patient privacy. Ask an administrator if you need access.',
-  );
+        icon: Icons.lock_rounded,
+        title: 'Not available for your role',
+        message:
+            'This section is restricted to protect patient privacy. Ask an administrator if you need access.',
+      );
 
   factory StateView.offline() => StateView(
-    icon: Icons.wifi_off_rounded,
-    title: 'offline'.tr,
-    message: 'Changes will sync when the connection returns.',
-  );
+        icon: Icons.wifi_off_rounded,
+        title: 'offline'.tr,
+        message: 'Changes will sync when the connection returns.',
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -526,14 +1021,34 @@ class StateView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: ClinicColors.tealSoft,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Icon(icon, color: ClinicColors.tealDark, size: 30),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: 92,
+                height: 92,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ClinicColors.tealSoft.withValues(alpha: 0.45),
+                ),
+              ),
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [ClinicColors.tealSoft, ClinicColors.mintSoft],
+                  ),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: ClinicColors.teal.withValues(alpha: 0.22),
+                  ),
+                ),
+                child: Icon(icon, color: ClinicColors.tealDark, size: 31),
+              ),
+            ],
           ),
           const SizedBox(height: Space.lg),
           Text(
@@ -557,22 +1072,89 @@ class StateView extends StatelessWidget {
   }
 }
 
-class LoadingView extends StatelessWidget {
+class LoadingView extends StatefulWidget {
   const LoadingView({super.key, this.label = 'Loading…'});
 
   final String label;
 
   @override
+  State<LoadingView> createState() => _LoadingViewState();
+}
+
+class _LoadingViewState extends State<LoadingView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1300),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _bar(double widthFraction, double height) {
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: widthFraction,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = _controller.value;
+          return Container(
+            height: height,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(Radii.pill),
+              gradient: LinearGradient(
+                begin: Alignment(-1 + 2 * t, 0),
+                end: Alignment(1 + 2 * t, 0),
+                colors: const [
+                  Color(0xFFE4EDF5),
+                  Color(0xFFF4F9FB),
+                  Color(0xFFE4EDF5),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return PremiumCard(
-      padding: const EdgeInsets.all(Space.xxl),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(color: ClinicColors.teal),
-          const SizedBox(height: Space.lg),
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-        ],
+    return Semantics(
+      label: widget.label,
+      child: PremiumCard(
+        padding: const EdgeInsets.all(Space.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _bar(0.16, 44),
+                const SizedBox(width: Space.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _bar(0.72, 14),
+                      const SizedBox(height: Space.sm),
+                      _bar(0.46, 12),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.lg),
+            _bar(1, 14),
+            const SizedBox(height: Space.sm),
+            _bar(0.84, 14),
+            const SizedBox(height: Space.lg),
+            Text(widget.label, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
       ),
     );
   }
@@ -628,12 +1210,62 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: onPressed,
-        icon: icon == null ? const SizedBox.shrink() : Icon(icon, size: 19),
-        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    final enabled = onPressed != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      child: Container(
+        width: double.infinity,
+        height: 56,
+        decoration: BoxDecoration(
+          gradient: enabled ? heroGradient : null,
+          color: enabled ? null : ClinicColors.cardBorder,
+          borderRadius: BorderRadius.circular(Radii.inner + 2),
+          boxShadow: enabled
+              ? [
+                  BoxShadow(
+                    color: ClinicColors.navy.withValues(alpha: 0.30),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ]
+              : null,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(Radii.inner + 2),
+            onTap: enabled
+                ? () {
+                    HapticFeedback.lightImpact();
+                    onPressed!();
+                  }
+                : null,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 20, color: Colors.white),
+                  const SizedBox(width: Space.sm),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.1,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

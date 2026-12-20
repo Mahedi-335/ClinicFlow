@@ -44,7 +44,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Password'),
       'short',
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.tap(find.widgetWithText(InkWell, 'Sign in').last);
     await tester.pumpAndSettle();
     expect(find.text('Enter a valid email address'), findsOneWidget);
     expect(find.text('Password must be at least 8 characters'), findsOneWidget);
@@ -109,7 +109,8 @@ void main() {
         home: const WaitingDisplayScreen(),
       ),
     );
-    await tester.pumpAndSettle();
+    // Pulse rings animate continuously by design; pump fixed frames.
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('A-014'), findsWidgets);
     expect(find.textContaining('Mohammad Abdul'), findsNothing);
     expect(find.textContaining('আয়েশা'), findsNothing);
@@ -149,7 +150,9 @@ void main() {
       GetMaterialApp(
         translations: ClinicTranslations(),
         locale: const Locale('en', 'US'),
-        home: const Scaffold(body: BillingScreen()),
+        home: const Scaffold(
+          body: SingleChildScrollView(child: BillingScreen()),
+        ),
       ),
     );
     await tester.pumpAndSettle();

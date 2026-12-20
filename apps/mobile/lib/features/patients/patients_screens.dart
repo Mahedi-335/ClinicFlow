@@ -78,10 +78,31 @@ class _PatientsScreenState extends State<PatientsScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        Text(
-                          '${patient.ageLabel} · ${patient.sex}'
-                          '${role.canClinical && patient.bloodGroup != null ? ' · ${patient.bloodGroup}' : ''}',
-                          style: Theme.of(context).textTheme.bodySmall,
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _MiniChip(
+                              icon: Icons.cake_rounded,
+                              label: '${patient.ageLabel} · ${patient.sex}',
+                            ),
+                            if (role.canClinical && patient.bloodGroup != null)
+                              _MiniChip(
+                                icon: Icons.bloodtype_rounded,
+                                label: patient.bloodGroup!,
+                                color: ClinicColors.red,
+                                soft: ClinicColors.redSoft,
+                              ),
+                            if (role.canClinical &&
+                                patient.allergies.isNotEmpty)
+                              const _MiniChip(
+                                icon: Icons.warning_rounded,
+                                label: 'Allergy',
+                                color: ClinicColors.amber,
+                                soft: ClinicColors.amberSoft,
+                              ),
+                          ],
                         ),
                       ],
                     ),
@@ -162,7 +183,8 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
     final data = Get.find<ClinicData>();
     if (data.isLive) {
       Future<bool> confirmDuplicate(
-          List<Map<String, dynamic>> candidates,) async {
+        List<Map<String, dynamic>> candidates,
+      ) async {
         if (!mounted) return false;
         final proceed = await showDialog<bool>(
           context: context,
@@ -225,7 +247,8 @@ class _PatientRegistrationScreenState extends State<PatientRegistrationScreen> {
         if (!mounted) return;
         Get.back<void>();
         showClinicSnack(
-            'Patient registered: ${patient.patientNumber} · ${patient.name}',);
+          'Patient registered: ${patient.patientNumber} · ${patient.name}',
+        );
       } on ApiException catch (e) {
         showClinicSnack(e.message);
       }
@@ -527,18 +550,40 @@ class PatientProfileScreen extends StatelessWidget {
             children: [
               for (var i = 0; i < timeline.length; i++) ...[
                 ListTile(
-                  leading: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: ClinicColors.tealSoft,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      _iconFor(timeline[i].kind),
-                      color: ClinicColors.tealDark,
-                      size: 20,
-                    ),
+                  leading: Column(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              ClinicColors.tealSoft,
+                              ClinicColors.mintSoft,
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: ClinicColors.teal.withValues(alpha: 0.22),
+                          ),
+                        ),
+                        child: Icon(
+                          _iconFor(timeline[i].kind),
+                          color: ClinicColors.tealDark,
+                          size: 20,
+                        ),
+                      ),
+                      if (i < timeline.length - 1)
+                        Expanded(
+                          child: Container(
+                            width: 2,
+                            margin: const EdgeInsets.only(top: 4),
+                            color: ClinicColors.cardBorder,
+                          ),
+                        ),
+                    ],
                   ),
                   title: Text(
                     timeline[i].title,
@@ -559,6 +604,53 @@ class PatientProfileScreen extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MiniChip extends StatelessWidget {
+  const _MiniChip({
+    required this.icon,
+    required this.label,
+    this.color = ClinicColors.tealDark,
+    this.soft = ClinicColors.tealSoft,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final Color soft;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: soft,
+        borderRadius: BorderRadius.circular(Radii.pill),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 170),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

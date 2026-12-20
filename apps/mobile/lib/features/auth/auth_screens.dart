@@ -52,47 +52,79 @@ class _SplashScreenState extends State<SplashScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: clinicGradient),
-        child: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(Space.xxl),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const BrandMark(size: 96),
-                  const SizedBox(height: Space.xl),
-                  Text(
-                    'app_name'.tr,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 36,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.6,
-                    ),
+        decoration: const BoxDecoration(gradient: heroGradient),
+        child: Stack(
+          children: [
+            const Positioned.fill(child: PulseMotif(opacity: 0.9)),
+            SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(Space.xxl),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0.82, end: 1),
+                        duration: const Duration(milliseconds: 700),
+                        curve: Curves.easeOutBack,
+                        builder: (context, scale, child) =>
+                            Transform.scale(scale: scale, child: child),
+                        child: const BrandMark(size: 104),
+                      ),
+                      const SizedBox(height: Space.xl),
+                      Text(
+                        'app_name'.tr,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 36,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6,
+                        ),
+                      ),
+                      const SizedBox(height: Space.sm),
+                      Text(
+                        'tagline'.tr,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.86),
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: Space.xxl),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.lock_rounded,
+                            size: 15,
+                            color: Colors.white.withValues(alpha: 0.8),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Private clinic data · Role-based access',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.8),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: Space.xl),
+                      SizedBox(
+                        width: 140,
+                        child: LinearProgressIndicator(
+                          color: Colors.white,
+                          backgroundColor: Colors.white.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(Radii.pill),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: Space.sm),
-                  Text(
-                    'tagline'.tr,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.86),
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: Space.xxl),
-                  SizedBox(
-                    width: 120,
-                    child: LinearProgressIndicator(
-                      color: Colors.white,
-                      backgroundColor: Colors.white.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(Radii.pill),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -148,10 +180,12 @@ class _LoginScreenState extends State<LoginScreen> {
         case LoginSuccess():
           await enterApp();
         case LoginMfaRequired(:final challengeToken):
-          Get.to<void>(() => MfaScreen(
-                challengeToken: challengeToken,
-                organizationSlug: _org.text.trim(),
-              ),);
+          Get.to<void>(
+            () => MfaScreen(
+              challengeToken: challengeToken,
+              organizationSlug: _org.text.trim(),
+            ),
+          );
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -182,120 +216,182 @@ class _LoginScreenState extends State<LoginScreen> {
                 Space.page,
                 0,
               ),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SectionHeader(
-                        title: 'login'.tr,
-                        subtitle: _session.isLive
-                            ? 'Sign in to your clinic'
-                            : 'demo_note'.tr,),
-                    const SizedBox(height: Space.xl),
-                    TextFormField(
-                      controller: _org,
-                      textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        labelText: 'organization'.tr,
-                        hintText: 'demo-clinic',
-                        prefixIcon: const Icon(Icons.apartment_rounded),
-                      ),
-                      validator: (value) =>
-                          (value == null || value.trim().length < 3)
-                              ? 'Enter your organization code'
-                              : null,
-                    ),
-                    const SizedBox(height: Space.lg),
-                    TextFormField(
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        labelText: 'email'.tr,
-                        hintText: 'doctor@clinic.example',
-                        prefixIcon: const Icon(Icons.mail_outline_rounded),
-                      ),
-                      validator: (value) {
-                        final text = value?.trim() ?? '';
-                        if (!text.contains('@') || !text.contains('.')) {
-                          return 'Enter a valid email address';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: Space.lg),
-                    TextFormField(
-                      controller: _password,
-                      obscureText: _obscure,
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _submit(),
-                      decoration: InputDecoration(
-                        labelText: 'password'.tr,
-                        prefixIcon: const Icon(Icons.lock_outline_rounded),
-                        suffixIcon: IconButton(
-                          tooltip: _obscure ? 'Show password' : 'Hide password',
-                          onPressed: () => setState(() => _obscure = !_obscure),
-                          icon: Icon(
-                            _obscure
-                                ? Icons.visibility_rounded
-                                : Icons.visibility_off_rounded,
+              child: AnimatedEntrance(
+                child: PremiumCard(
+                  padding: const EdgeInsets.all(Space.xl),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SectionHeader(
+                          title: 'login'.tr,
+                          subtitle: _session.isLive
+                              ? 'Sign in to your clinic'
+                              : 'demo_note'.tr,
+                        ),
+                        const SizedBox(height: Space.xl),
+                        TextFormField(
+                          controller: _org,
+                          textInputAction: TextInputAction.next,
+                          decoration: InputDecoration(
+                            labelText: 'organization'.tr,
+                            hintText: 'demo-clinic',
+                            prefixIcon: const Icon(Icons.apartment_rounded),
                           ),
+                          validator: (value) =>
+                              (value == null || value.trim().length < 3)
+                                  ? 'Enter your organization code'
+                                  : null,
                         ),
-                      ),
-                      validator: (value) => (value == null || value.length < 8)
-                          ? 'Password must be at least 8 characters'
-                          : null,
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: Space.lg),
-                      Container(
-                        padding: const EdgeInsets.all(Space.lg),
-                        decoration: BoxDecoration(
-                          color: ClinicColors.redSoft,
-                          borderRadius: BorderRadius.circular(Radii.inner),
+                        const SizedBox(height: Space.lg),
+                        TextFormField(
+                          controller: _email,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          decoration: InputDecoration(
+                            labelText: 'email'.tr,
+                            hintText: 'doctor@clinic.example',
+                            prefixIcon: const Icon(Icons.mail_outline_rounded),
+                          ),
+                          validator: (value) {
+                            final text = value?.trim() ?? '';
+                            if (!text.contains('@') || !text.contains('.')) {
+                              return 'Enter a valid email address';
+                            }
+                            return null;
+                          },
                         ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.error_rounded,
-                              color: ClinicColors.red,
+                        const SizedBox(height: Space.lg),
+                        TextFormField(
+                          controller: _password,
+                          obscureText: _obscure,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                            labelText: 'password'.tr,
+                            prefixIcon: const Icon(Icons.lock_outline_rounded),
+                            suffixIcon: IconButton(
+                              tooltip:
+                                  _obscure ? 'Show password' : 'Hide password',
+                              onPressed: () =>
+                                  setState(() => _obscure = !_obscure),
+                              icon: Icon(
+                                _obscure
+                                    ? Icons.visibility_rounded
+                                    : Icons.visibility_off_rounded,
+                              ),
                             ),
-                            const SizedBox(width: Space.sm),
-                            Expanded(child: Text(_error!)),
+                          ),
+                          validator: (value) =>
+                              (value == null || value.length < 8)
+                                  ? 'Password must be at least 8 characters'
+                                  : null,
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: Space.lg),
+                          Container(
+                            padding: const EdgeInsets.all(Space.lg),
+                            decoration: BoxDecoration(
+                              color: ClinicColors.redSoft,
+                              borderRadius: BorderRadius.circular(Radii.inner),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.error_rounded,
+                                  color: ClinicColors.red,
+                                ),
+                                const SizedBox(width: Space.sm),
+                                Expanded(child: Text(_error!)),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: Space.xl),
+                        PrimaryButton(
+                          label: _busy ? 'Checking…' : 'login'.tr,
+                          icon: Icons.arrow_forward_rounded,
+                          onPressed: _busy ? null : _submit,
+                        ),
+                        const SizedBox(height: Space.md),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              Get.to<void>(() => const SetupWizardScreen()),
+                          icon: const Icon(Icons.add_business_rounded),
+                          label: const Text('Set up a new clinic'),
+                        ),
+                        const SizedBox(height: Space.lg),
+                        const SizedBox(height: Space.sm),
+                        const Divider(),
+                        const SizedBox(height: Space.md),
+                        const Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            _TrustItem(
+                              icon: Icons.shield_rounded,
+                              label: 'Private',
+                            ),
+                            _TrustItem(
+                              icon: Icons.groups_rounded,
+                              label: 'Role access',
+                            ),
+                            _TrustItem(
+                              icon: Icons.sync_rounded,
+                              label: 'Live queue',
+                            ),
                           ],
                         ),
-                      ),
-                    ],
-                    const SizedBox(height: Space.xl),
-                    PrimaryButton(
-                      label: _busy ? 'Checking…' : 'login'.tr,
-                      icon: Icons.arrow_forward_rounded,
-                      onPressed: _busy ? null : _submit,
+                        TextButton(
+                          onPressed: () => showClinicSnack(
+                            _session.isLive
+                                ? 'Ask your clinic administrator to reset your password, or use the reset email link.'
+                                : 'Password reset email arrives with the live API.',
+                          ),
+                          child: const Text('Forgot password?'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: Space.md),
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          Get.to<void>(() => const SetupWizardScreen()),
-                      icon: const Icon(Icons.add_business_rounded),
-                      label: const Text('Set up a new clinic'),
-                    ),
-                    const SizedBox(height: Space.lg),
-                    TextButton(
-                      onPressed: () => showClinicSnack(
-                        _session.isLive
-                            ? 'Ask your clinic administrator to reset your password, or use the reset email link.'
-                            : 'Password reset email arrives with the live API.',
-                      ),
-                      child: const Text('Forgot password?'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _TrustItem extends StatelessWidget {
+  const _TrustItem({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: ClinicColors.tealSoft,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Icon(icon, color: ClinicColors.tealDark, size: 20),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: ClinicColors.slate,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -21,8 +21,13 @@ abstract final class ClinicColors {
   static const violetSoft = Color(0xFFF1EBFC);
   static const ink = Color(0xFF12263F);
   static const slate = Color(0xFF5B6B7F);
-  static const surface = Color(0xFFF4F7FA);
-  static const cardBorder = Color(0xFFDFE8F1);
+  static const surface = Color(0xFFEEF3F8);
+  static const cardBorder = Color(0xFFDCE7F2);
+  static const mint = Color(0xFF2EC4B6);
+  static const mintSoft = Color(0xFFE0F7F3);
+  static const gold = Color(0xFFC98A1B);
+  static const goldSoft = Color(0xFFFDF3DF);
+  static const sky = Color(0xFF38BDF8);
 }
 
 /// Spacing scale used everywhere; no magic gaps per screen.
@@ -45,16 +50,35 @@ abstract final class Radii {
 const clinicGradient = LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
+  stops: [0, 0.52, 1],
   colors: [ClinicColors.navyDeep, ClinicColors.navy, ClinicColors.tealDark],
 );
 
+const heroGradient = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  stops: [0, 0.45, 0.82, 1],
+  colors: [
+    Color(0xFF051225),
+    ClinicColors.navy,
+    Color(0xFF0C4A5E),
+    ClinicColors.tealDark,
+  ],
+);
+
+const tealGradient = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [ClinicColors.teal, ClinicColors.mint],
+);
+
 List<BoxShadow> softShadow([double opacity = 0.07]) => [
-  BoxShadow(
-    color: ClinicColors.navy.withValues(alpha: opacity),
-    blurRadius: 22,
-    offset: const Offset(0, 8),
-  ),
-];
+      BoxShadow(
+        color: ClinicColors.navy.withValues(alpha: opacity),
+        blurRadius: 22,
+        offset: const Offset(0, 8),
+      ),
+    ];
 
 ThemeData clinicFlowTheme() {
   final scheme = ColorScheme.fromSeed(
@@ -64,33 +88,54 @@ ThemeData clinicFlowTheme() {
     surface: ClinicColors.surface,
     error: ClinicColors.red,
   );
-  final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+  final base = ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    fontFamily: 'Roboto',
+    fontFamilyFallback: const ['Noto Sans Bengali', 'sans-serif'],
+  );
   return base.copyWith(
     scaffoldBackgroundColor: ClinicColors.surface,
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: FadeUpwardsPageTransitionsBuilder(),
+      },
+    ),
     textTheme: base.textTheme.copyWith(
       headlineSmall: const TextStyle(
-        fontSize: 24,
+        fontFamily: 'Roboto',
+        fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+        fontSize: 25,
         fontWeight: FontWeight.w800,
         color: ClinicColors.ink,
         letterSpacing: -0.4,
       ),
       titleLarge: const TextStyle(
+        fontFamily: 'Roboto',
+        fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
         fontSize: 20,
         fontWeight: FontWeight.w800,
         color: ClinicColors.ink,
         letterSpacing: -0.3,
       ),
       titleMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
         fontSize: 16,
         fontWeight: FontWeight.w700,
         color: ClinicColors.ink,
       ),
       bodyMedium: const TextStyle(
+        fontFamily: 'Roboto',
+        fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
         fontSize: 14,
         height: 1.4,
         color: ClinicColors.ink,
       ),
       bodySmall: const TextStyle(
+        fontFamily: 'Roboto',
+        fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
         fontSize: 12.5,
         height: 1.35,
         color: ClinicColors.slate,
@@ -107,7 +152,7 @@ ThemeData clinicFlowTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Colors.white,
+      fillColor: const Color(0xFFFBFDFE),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(Radii.inner),
@@ -125,33 +170,50 @@ ThemeData clinicFlowTheme() {
         borderRadius: BorderRadius.circular(Radii.inner),
         borderSide: const BorderSide(color: ClinicColors.red),
       ),
-      labelStyle: const TextStyle(color: ClinicColors.slate),
+      labelStyle: const TextStyle(
+        fontFamily: 'Roboto',
+        fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+        color: ClinicColors.slate,
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: ClinicColors.navy,
         foregroundColor: Colors.white,
-        minimumSize: const Size(48, 52),
+        minimumSize: const Size(48, 54),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Radii.inner),
         ),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(
+          fontFamily: 'Roboto',
+          fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: ClinicColors.navy,
-        minimumSize: const Size(48, 52),
+        minimumSize: const Size(48, 54),
         side: const BorderSide(color: ClinicColors.cardBorder),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Radii.inner),
         ),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(
+          fontFamily: 'Roboto',
+          fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.white,
       elevation: 0,
+      height: 72,
+      shadowColor: ClinicColors.navy.withValues(alpha: 0.12),
+      surfaceTintColor: Colors.transparent,
       indicatorColor: ClinicColors.tealSoft,
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(

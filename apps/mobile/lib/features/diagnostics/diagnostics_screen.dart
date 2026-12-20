@@ -66,7 +66,9 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         switch (order.status) {
           case 'ordered':
             await data.repositories.collectSpecimen(
-                order.itemId, 'SPEC-${DateTime.now().millisecondsSinceEpoch}',);
+              order.itemId,
+              'SPEC-${DateTime.now().millisecondsSinceEpoch}',
+            );
           case 'collected':
             await data.repositories.startProcessing(order.itemId);
           case 'processing':
@@ -175,8 +177,8 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionHeader(
-          title: 'Diagnostics',
+        SectionHeader(
+          title: 'diagnostics'.tr,
           subtitle: 'Order → specimen → result → authorization',
         ),
         const SizedBox(height: Space.lg),
@@ -248,6 +250,25 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     _chip(order.status),
                   ],
                 ),
+                const SizedBox(height: Space.lg),
+                PipelineStepper(
+                  steps: const [
+                    'Order',
+                    'Collect',
+                    'Process',
+                    'Result',
+                    'Authorize',
+                  ],
+                  currentIndex: switch (order.status) {
+                    'ordered' => 0,
+                    'collected' => 1,
+                    'processing' => 2,
+                    'completed' => 3,
+                    'reviewed' => 4,
+                    _ => 0,
+                  },
+                  critical: order.flag == 'critical',
+                ),
                 if (order.resultValue != null) ...[
                   const SizedBox(height: Space.lg),
                   Row(
@@ -292,9 +313,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           const SizedBox(height: Space.md),
         ],
         OutlinedButton.icon(
-          onPressed: () => showClinicSnack(Get.find<ClinicData>().isLive
-              ? 'Order tests from the doctor workspace encounter.'
-              : 'New diagnostic order form connects in Phase 9.',),
+          onPressed: () => showClinicSnack(
+            Get.find<ClinicData>().isLive
+                ? 'Order tests from the doctor workspace encounter.'
+                : 'New diagnostic order form connects in Phase 9.',
+          ),
           icon: const Icon(Icons.add_rounded),
           label: const Text('New diagnostic order'),
         ),
