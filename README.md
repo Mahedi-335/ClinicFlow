@@ -1,2 +1,89 @@
 # ClinicFlow
-Multi-tenant healthcare management platform for clinics, doctors, appointments, queue, prescriptions, diagnostics and billing.
+
+Multi-tenant healthcare management platform for clinics: a premium
+Flutter Android application backed by a NestJS API. Web frontend is
+skipped for now; the application is the only client.
+
+> Status: Phase 1 foundation, built locally. Not yet pushed; work lands
+> on the `dev` branch only, one phase and one push at a time, with CI
+> green before the next phase. `main` stays untouched until release.
+
+## Repository shape
+
+```text
+ClinicFlow/
+  apps/mobile/       Flutter Android application (doctor, receptionist,
+                     nurse, administrator role shell)
+  services/api/      NestJS API, WebSocket gateway and workers
+  packages/shared/   Shared types, permission codes, validation schemas
+  docs/              Architecture decisions, product scope, phase plan,
+                     exported OpenAPI contract
+  infra/docker/      Local PostgreSQL, Redis, object storage (MinIO)
+```
+
+## Prerequisites
+
+- Node.js 20+ and npm
+- Docker with Compose, for local PostgreSQL, Redis and object storage
+- Flutter SDK, for the Android application
+
+## Run locally
+
+One command for infrastructure plus API:
+
+```bash
+npm install
+npm run start:local
+```
+
+Then check the API:
+
+```bash
+curl http://localhost:3000/api/v1/health
+# OpenAPI docs: http://localhost:3000/api/docs
+```
+
+Run the Android application against the local API:
+
+```bash
+cd apps/mobile
+flutter pub get
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000/api/v1
+```
+
+`10.0.2.2` reaches your computer from the Android emulator. On a real
+phone, use your computer's LAN address instead.
+
+If the Android scaffold needs regenerating on your Flutter version:
+
+```bash
+cd apps/mobile
+flutter create --platforms=android .
+```
+
+## Checks
+
+```bash
+npm run check       # format check, lint, typecheck, tests, build
+npm run smoke:api   # boot built API, verify /health and OpenAPI
+npm run openapi:export
+cd apps/mobile && flutter analyze && flutter test
+```
+
+## Environment
+
+Copy `.env.example` to `.env` for local values. The example values are
+throwaway local-development defaults, never production secrets. Real
+`.env` files are git-ignored and must never be committed.
+
+## Safety rules
+
+- Tenant context comes from authenticated membership, never from a
+  client-supplied organization id.
+- Backend permission checks on every protected route; hiding a button
+  in the app is never security.
+- No real patient data in development, tests, screenshots or seed data.
+- No autonomous diagnosis, treatment or prescription approval.
+
+See `docs/architecture-decisions.md`, `docs/product-scope.md` and
+`docs/phase-plan.md` for the full plan.

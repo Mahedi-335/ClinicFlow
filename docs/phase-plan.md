@@ -55,30 +55,30 @@ ClinicFlow/
 
 ### Phase 0 — Decisions and spec lock (10)
 
-- [ ] Stack approved by Mahedi
-- [ ] Monorepo shape approved
+- [x] Stack approved by Mahedi
+- [x] Monorepo shape approved
 - [ ] PRD saved into repo docs
 - [ ] Database architecture saved into repo docs
 - [ ] UI architecture saved into repo docs
-- [ ] Architecture decisions recorded
-- [ ] MVP scope frozen to PRD Release 1
-- [ ] Permission code list frozen
+- [x] Architecture decisions recorded
+- [x] MVP scope frozen to PRD Release 1
+- [x] Permission code list frozen
 - [ ] Naming, timezone, currency, locale defaults recorded
-- [ ] Phase plan and progress counting rule committed to dev
+- [x] Phase plan and progress counting rule committed to dev
 
 ### Phase 1 — Monorepo, tooling, CI, local infra (12)
 
-- [ ] Workspace package manager and shared TypeScript config
-- [ ] NestJS API skeleton with health endpoint
+- [x] Workspace package manager and shared TypeScript config
+- [x] NestJS API skeleton with health endpoint
 - [ ] OpenAPI contract and generated mobile API client
-- [ ] Flutter mobile skeleton with role shell
-- [ ] Shared package for types/permissions/schemas
-- [ ] Docker compose: PostgreSQL, Redis, object storage
-- [ ] Environment example files with no secrets
-- [ ] Lint, format, typecheck scripts
-- [ ] Unit test runners wired
+- [x] Flutter mobile skeleton with role shell
+- [x] Shared package for types/permissions/schemas
+- [x] Docker compose: PostgreSQL, Redis, object storage
+- [x] Environment example files with no secrets
+- [x] Lint, format, typecheck scripts
+- [x] Unit test runners wired
 - [ ] CI workflow running lint/typecheck/tests
-- [ ] README with local run instructions
+- [x] README with local run instructions
 - [ ] One-command local startup verified
 
 ### Phase 2 — Database schema, migrations, tenant isolation (14)
@@ -226,6 +226,6 @@ ClinicFlow/
 
 **Total: 138 checklist items. Progress is counted from this list only.**
 
-## Immediate next push after repo access is selected
+## Current status
 
-Phase 0 only: docs, architecture decisions, and this phase plan into `dev`, one simple human commit, then CI/access verification before Phase 1.
+Phase 0 docs are committed to `dev` (c638119). Phase 1 foundation is built and locally checked; CI, generated mobile client, and full Docker startup verification remain open until proven.
