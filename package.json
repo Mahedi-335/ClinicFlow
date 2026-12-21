@@ -1,0 +1,47 @@
+{
+  "name": "clinicflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ClinicFlow - multi-tenant healthcare management platform (Flutter Android app + NestJS API)",
+  "workspaces": [
+    "packages/shared",
+    "services/api"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build --workspace=@clinicflow/shared && npm run build --workspace=@clinicflow/api",
+    "dev:api": "npm run start:dev --workspace=@clinicflow/api",
+    "start:api": "node services/api/dist/main.js",
+    "start:local": "bash scripts/start-local.sh",
+    "infra:up": "docker compose -f infra/docker/compose.yaml up -d",
+    "infra:down": "docker compose -f infra/docker/compose.yaml down",
+    "lint": "eslint packages/shared/src services/api/src services/api/test",
+    "format": "prettier --write \"packages/**/*.ts\" \"services/**/*.ts\" \"*.json\" \"packages/*/package.json\" \"services/*/package.json\"",
+    "format:check": "prettier --check \"packages/**/*.ts\" \"services/**/*.ts\" \"*.json\" \"packages/*/package.json\" \"services/*/package.json\"",
+    "typecheck": "npm run build --workspace=@clinicflow/shared && npm run typecheck --workspace=@clinicflow/shared && npm run typecheck --workspace=@clinicflow/api",
+    "test": "npm run build --workspace=@clinicflow/shared && npm run test --workspace=@clinicflow/shared && npm run test --workspace=@clinicflow/api",
+    "openapi:export": "npm run openapi:export --workspace=@clinicflow/api",
+    "smoke:api": "npm run smoke --workspace=@clinicflow/api",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "db:migrate": "npm run db:migrate --workspace=@clinicflow/api",
+    "db:seed": "npm run db:seed --workspace=@clinicflow/api",
+    "test:integration": "npm run test:integration --workspace=@clinicflow/api",
+    "scan:deps": "bash scripts/scan-deps.sh",
+    "perf:test": "node scripts/perf-test.mjs",
+    "restore:drill": "node scripts/restore-drill.mjs",
+    "seed:pilot": "node scripts/seed-pilot.mjs",
+    "worker:notifications": "node scripts/notification-worker.mjs",
+    "e2e:phase9": "node scripts/e2e-phase9.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Profile builds only: allow plain HTTP to the local API on the
+         emulator host or the PC's LAN IP during phone testing.
+         Release builds stay HTTPS-only. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:usesCleartextTraffic="true"/>
+</manifest>

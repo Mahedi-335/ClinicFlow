@@ -1,0 +1,35 @@
+{
+  "name": "@clinicflow/api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js",
+    "start:dev": "tsx watch src/main.ts",
+    "test": "vitest run",
+    "openapi:export": "node scripts/export-openapi.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:seed": "node scripts/seed.mjs",
+    "test:integration": "vitest run test/tenant-isolation.integration.spec.ts test/auth.integration.spec.ts test/clinic.integration.spec.ts test/scheduling.integration.spec.ts test/consultation.integration.spec.ts test/billing.integration.spec.ts"
+  },
+  "dependencies": {
+    "@clinicflow/shared": "*",
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/swagger": "^11.0.0",
+    "drizzle-orm": "^0.45.4",
+    "hash-wasm": "^4.13.0",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.19.0"
+  }
+}
