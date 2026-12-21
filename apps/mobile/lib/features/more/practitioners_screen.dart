@@ -15,13 +15,14 @@ import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
 
 /// Practitioner management — the one owner place is More > Practitioners.
-/// List, add/edit, facility assignment, weekly availability,
+/// List, add/edit, credentials, facility assignment, weekly availability,
 /// leave/exceptions and capacity rules live here only; booking screens
 /// keep picking from practitioners read-only.
 ///
 /// Permissions mirror the backend: reads need patients.read, writes
-/// need facility.manage (org-wide for practitioner/exception/capacity
-/// changes, facility-scoped is enough to assign a facility or add a
+/// need facility.manage (org-wide for practitioner/credential/
+/// exception/capacity changes, facility-scoped is enough to assign a
+/// facility or add a
 /// weekly session there). Demo: administrator manages, other demo
 /// roles see the same list read-only with labelled demo data.
 class PractitionersScreen extends StatefulWidget {
@@ -444,8 +445,47 @@ class _EmptyLine extends StatelessWidget {
   }
 }
 
-/// One practitioner: profile, assignment, weekly time, leave and
-/// capacity. Actions appear only with facility.manage; everyone else
+/// Clean expiry state: expired red, within 90 days amber, valid
+/// green, no date slate.
+class _ExpiryChip extends StatelessWidget {
+  const _ExpiryChip({required this.status});
+  final CredentialExpiry status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, icon, color, soft) = switch (status) {
+      CredentialExpiry.expired => (
+          'expiry_expired'.tr,
+          Icons.error_rounded,
+          ClinicColors.red,
+          ClinicColors.redSoft,
+        ),
+      CredentialExpiry.expiringSoon => (
+          'expiry_soon'.tr,
+          Icons.schedule_rounded,
+          ClinicColors.amber,
+          ClinicColors.amberSoft,
+        ),
+      CredentialExpiry.valid => (
+          'expiry_valid'.tr,
+          Icons.check_circle_rounded,
+          ClinicColors.green,
+          ClinicColors.greenSoft,
+        ),
+      CredentialExpiry.none => (
+          'no_expiry'.tr,
+          Icons.event_note_rounded,
+          ClinicColors.slate,
+          ClinicColors.surface,
+        ),
+    };
+    return StatusChip(label: label, icon: icon, color: color, soft: soft);
+  }
+}
+
+/// One practitioner: profile, credentials, assignment, weekly time,
+/// leave and capacity. Actions appear only with facility.manage;
+/// everyone else
 /// with patients.read sees the same facts read-only.
 class PractitionerDetailScreen extends StatefulWidget {
   const PractitionerDetailScreen({super.key, required this.practitionerId});
@@ -652,6 +692,8 @@ class _PractitionerDetailScreenState extends State<PractitionerDetailScreen> {
           ],
           _profile(practitioner),
           const SizedBox(height: Space.xl),
+          _credentials(practitioner),
+          const SizedBox(height: Space.xl),
           _assignments(practitioner),
           const SizedBox(height: Space.xl),
           _availability(practitioner),
@@ -739,6 +781,183 @@ class _PractitionerDetailScreenState extends State<PractitionerDetailScreen> {
               onPressed: _busy ? null : _edit,
               icon: const Icon(Icons.edit_rounded, size: 18),
               label: Text('edit_practitioner'.tr),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _credentials(Practitioner p) {
+    // Sorted so the most urgent expiry is first; no-expiry last.
+    final sorted = [...p.credentials]..sort((a, b) {
+        final ae = a.expiresOn, be = b.expiresOn;
+        if (ae == null && be == null) return 0;
+        if (ae == null) return 1;
+        if (be == null) return -1;
+        return ae.compareTo(be);
+      });
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionTitle(
+          title: 'credentials'.tr,
+          // Credential writes need org-wide facility.manage (the
+          // routes carry no facility id), same as profile edits.
+          actionLabel: _canManageOrg ? 'add_credential'.tr : null,
+          onAction: () => _sheet(
+            _CredentialSheet(
+              practitionerId: p.id,
+              existingCredentials: p.credentials,
+              live: _live,
+            ),
+          ),
+        ),
+        const SizedBox(height: Space.sm),
+        _FlatBox(
+          padding: EdgeInsets.zero,
+          child: sorted.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(Space.lg),
+                  child: _EmptyLine('no_credentials'.tr),
+                )
+              : Column(
+                  children: [
+                    for (var i = 0; i < sorted.length; i++) ...[
+                      _credentialRow(p, sorted[i]),
+                      if (i < sorted.length - 1) const Divider(indent: 56),
+                    ],
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _credentialRow(Practitioner p, PractitionerCredential credential) {
+    final muted = Theme.of(context).textTheme.bodySmall;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Space.lg,
+        Space.md,
+        Space.sm,
+        Space.md,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.badge_rounded,
+              color: ClinicColors.tealDark,
+            ),
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'credential_type_${credential.credentialType}'.tr,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: ClinicColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    credential.credentialNumber,
+                    if ((credential.issuingAuthority ?? '').isNotEmpty)
+                      credential.issuingAuthority!,
+                  ].join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+                if (credential.issuedOn != null || credential.expiresOn != null)
+                  Text(
+                    [
+                      if (credential.issuedOn != null)
+                        '${'issued_on'.tr} ${credential.issuedOn}',
+                      if (credential.expiresOn != null)
+                        '${'expires_on'.tr} ${credential.expiresOn}',
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                const SizedBox(height: Space.sm),
+                Wrap(
+                  spacing: Space.sm,
+                  runSpacing: Space.xs,
+                  children: [
+                    _ExpiryChip(
+                      status: credentialExpiryStatus(credential.expiresOn),
+                    ),
+                    StatusChip(
+                      label: credential.verified
+                          ? 'verified'.tr
+                          : 'not_verified'.tr,
+                      icon: credential.verified
+                          ? Icons.verified_rounded
+                          : Icons.help_outline_rounded,
+                      color: credential.verified
+                          ? ClinicColors.tealDark
+                          : ClinicColors.slate,
+                      soft: credential.verified
+                          ? ClinicColors.tealSoft
+                          : ClinicColors.surface,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (_canManageOrg) ...[
+            IconButton(
+              tooltip: 'edit_credential'.tr,
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.edit_rounded),
+              onPressed: _busy
+                  ? null
+                  : () => _sheet(
+                        _CredentialSheet(
+                          practitionerId: p.id,
+                          existingCredentials: p.credentials,
+                          live: _live,
+                          existing: credential,
+                        ),
+                      ),
+            ),
+            IconButton(
+              tooltip: 'delete'.tr,
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                color: ClinicColors.red,
+              ),
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      if (!await _confirmDelete()) return;
+                      await _run(() async {
+                        if (_live) {
+                          await _data.repositories.deletePractitionerCredential(
+                            p.id,
+                            credential.id,
+                          );
+                        } else {
+                          DemoPractitioners.instance.deleteCredential(
+                            p.id,
+                            credential.id,
+                          );
+                        }
+                      });
+                    },
             ),
           ],
         ],
@@ -1459,6 +1678,214 @@ Future<void> _saveSheet(
   }
 }
 
+/// Add / edit one credential. Same fields both ways; the backend
+/// PATCH is a full replace, so clearing an optional field clears it.
+class _CredentialSheet extends StatefulWidget {
+  const _CredentialSheet({
+    required this.practitionerId,
+    required this.existingCredentials,
+    required this.live,
+    this.existing,
+  });
+
+  final String practitionerId;
+
+  /// For the duplicate type+number check (server 409 is the guard;
+  /// this just explains it before saving, demo included).
+  final List<PractitionerCredential> existingCredentials;
+  final bool live;
+  final PractitionerCredential? existing;
+
+  @override
+  State<_CredentialSheet> createState() => _CredentialSheetState();
+}
+
+class _CredentialSheetState extends State<_CredentialSheet> {
+  late String _type =
+      widget.existing?.credentialType ?? practitionerCredentialTypes.first;
+  late final _number =
+      TextEditingController(text: widget.existing?.credentialNumber ?? '');
+  late final _authority =
+      TextEditingController(text: widget.existing?.issuingAuthority ?? '');
+  late DateTime? _issuedOn = _parse(widget.existing?.issuedOn);
+  late DateTime? _expiresOn = _parse(widget.existing?.expiresOn);
+  late bool _verified = widget.existing?.verified ?? false;
+  String? _error;
+  bool _saving = false;
+
+  static DateTime? _parse(String? value) =>
+      value == null ? null : DateTime.tryParse(value);
+
+  @override
+  void dispose() {
+    _number.dispose();
+    _authority.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final number = _number.text.trim();
+    if (number.isEmpty) {
+      setState(() => _error = 'credential_number_required'.tr);
+      return;
+    }
+    if (_issuedOn != null &&
+        _expiresOn != null &&
+        !_expiresOn!.isAfter(_issuedOn!)) {
+      setState(() => _error = 'expiry_before_issue'.tr);
+      return;
+    }
+    final duplicate = widget.existingCredentials.any(
+      (c) =>
+          c.id != widget.existing?.id &&
+          c.credentialType == _type &&
+          c.credentialNumber.trim().toLowerCase() == number.toLowerCase(),
+    );
+    if (duplicate) {
+      setState(() => _error = 'credential_duplicate'.tr);
+      return;
+    }
+    setState(() => _error = null);
+    final issuedOn =
+        _issuedOn == null ? null : practitionerDateOnly(_issuedOn!);
+    final expiresOn =
+        _expiresOn == null ? null : practitionerDateOnly(_expiresOn!);
+    await _saveSheet(
+      context,
+      (v) => setState(() => _saving = v),
+      () async {
+        if (widget.live) {
+          final repos = Get.find<ClinicData>().repositories;
+          if (widget.existing == null) {
+            await repos.addPractitionerCredential(
+              widget.practitionerId,
+              credentialType: _type,
+              credentialNumber: number,
+              issuingAuthority: _authority.text,
+              issuedOn: issuedOn,
+              expiresOn: expiresOn,
+              verified: _verified,
+            );
+          } else {
+            await repos.updatePractitionerCredential(
+              widget.practitionerId,
+              widget.existing!.id,
+              credentialType: _type,
+              credentialNumber: number,
+              issuingAuthority: _authority.text,
+              issuedOn: issuedOn,
+              expiresOn: expiresOn,
+              verified: _verified,
+            );
+          }
+        } else if (widget.existing == null) {
+          DemoPractitioners.instance.addCredential(
+            widget.practitionerId,
+            credentialType: _type,
+            credentialNumber: number,
+            issuingAuthority: _authority.text,
+            issuedOn: issuedOn,
+            expiresOn: expiresOn,
+            verified: _verified,
+          );
+        } else {
+          DemoPractitioners.instance.updateCredential(
+            widget.practitionerId,
+            widget.existing!.id,
+            credentialType: _type,
+            credentialNumber: number,
+            issuingAuthority: _authority.text,
+            issuedOn: issuedOn,
+            expiresOn: expiresOn,
+            verified: _verified,
+          );
+        }
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetShell(
+      title:
+          widget.existing == null ? 'add_credential'.tr : 'edit_credential'.tr,
+      saving: _saving,
+      onSave: _save,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _type,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: 'credential_type'.tr),
+          items: [
+            for (final type in practitionerCredentialTypes)
+              DropdownMenuItem(
+                value: type,
+                child: Text(
+                  'credential_type_$type'.tr,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: (v) => setState(() => _type = v ?? _type),
+        ),
+        const SizedBox(height: Space.md),
+        TextField(
+          controller: _number,
+          decoration: InputDecoration(labelText: 'credential_number'.tr),
+        ),
+        const SizedBox(height: Space.md),
+        TextField(
+          controller: _authority,
+          decoration: InputDecoration(labelText: 'issuing_authority'.tr),
+        ),
+        const SizedBox(height: Space.md),
+        Row(
+          children: [
+            Expanded(
+              child: _DateField(
+                label: 'issued_on'.tr,
+                date: _issuedOn,
+                clearable: true,
+                firstYearOffset: -50,
+                lastYearOffset: 20,
+                onChanged: (d) => setState(() => _issuedOn = d),
+              ),
+            ),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              child: _DateField(
+                label: 'expires_on'.tr,
+                date: _expiresOn,
+                clearable: true,
+                firstYearOffset: -50,
+                lastYearOffset: 20,
+                onChanged: (d) => setState(() => _expiresOn = d),
+              ),
+            ),
+          ],
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('verified'.tr),
+          value: _verified,
+          onChanged: (v) => setState(() => _verified = v),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: Space.sm),
+          Text(
+            _error!,
+            style: const TextStyle(
+              color: ClinicColors.red,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class _AssignmentSheet extends StatefulWidget {
   const _AssignmentSheet({
     required this.practitionerId,
@@ -1628,12 +2055,20 @@ class _DateField extends StatelessWidget {
     required this.date,
     required this.onChanged,
     this.clearable = false,
+    this.firstYearOffset = -1,
+    this.lastYearOffset = 3,
   });
 
   final String label;
   final DateTime? date;
   final ValueChanged<DateTime?> onChanged;
   final bool clearable;
+
+  /// Picker range relative to this year. Credentials pass a wide
+  /// range (issued long ago, expires far ahead); leave/exceptions
+  /// keep the narrow default.
+  final int firstYearOffset;
+  final int lastYearOffset;
 
   @override
   Widget build(BuildContext context) {
@@ -1643,11 +2078,16 @@ class _DateField extends StatelessWidget {
           child: OutlinedButton.icon(
             onPressed: () async {
               final now = DateTime.now();
+              final first = DateTime(now.year + firstYearOffset);
+              final last = DateTime(now.year + lastYearOffset, 12, 31);
+              var initial = date ?? now;
+              if (initial.isBefore(first)) initial = first;
+              if (initial.isAfter(last)) initial = last;
               final picked = await showDatePicker(
                 context: context,
-                initialDate: date ?? now,
-                firstDate: DateTime(now.year - 1),
-                lastDate: DateTime(now.year + 3),
+                initialDate: initial,
+                firstDate: first,
+                lastDate: last,
               );
               if (picked != null) onChanged(picked);
             },

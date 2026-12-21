@@ -337,12 +337,49 @@ describe("practitioners", () => {
       consultationFeeCurrency: "BDT",
     });
     const practitionerId = practitioner.id as string;
-    await clinic.addCredential(admin, practitionerId, {
+    const credential = await clinic.addCredential(admin, practitionerId, {
       credentialType: "medical_registration",
       credentialNumber: "BMDC-12345",
       issuingAuthority: "BMDC",
       verified: true,
     });
+    const updatedCredential = await clinic.updateCredential(
+      admin,
+      practitionerId,
+      credential.id as string,
+      {
+        credentialType: "medical_registration",
+        credentialNumber: "BMDC-12345",
+        issuingAuthority: "BMDC",
+        issuedOn: "2018-01-15",
+        expiresOn: "2028-01-14",
+        verified: true,
+      },
+    );
+    expect(updatedCredential.expiresOn).toBe("2028-01-14");
+    const degree = await clinic.addCredential(admin, practitionerId, {
+      credentialType: "degree",
+      credentialNumber: "MBBS-1",
+      verified: false,
+    });
+    // Editing onto an existing type+number conflicts; unknown id 404s.
+    await expect(
+      clinic.updateCredential(admin, practitionerId, degree.id as string, {
+        credentialType: "medical_registration",
+        credentialNumber: "BMDC-12345",
+        verified: false,
+      }),
+    ).rejects.toBeInstanceOf(ClinicError);
+    await expect(
+      clinic.updateCredential(admin, practitionerId, "missing", {
+        credentialType: "degree",
+        credentialNumber: "MBBS-2",
+        verified: false,
+      }),
+    ).rejects.toBeInstanceOf(ClinicError);
+    await clinic.deleteCredential(admin, practitionerId, degree.id as string);
+    const detail = await clinic.getPractitioner(admin, practitionerId);
+    expect(detail.credentials).toHaveLength(1);
     const assignment = await clinic.addAssignment(admin, practitionerId, {
       facilityId: FACILITY,
       departmentId: DEPARTMENT,
@@ -413,6 +450,8 @@ describe("practitioners", () => {
 
     const actions = await store.listAuditActions(ORG);
     expect(actions).toContain("practitioner.created");
+    expect(actions).toContain("practitioner.credential_updated");
+    expect(actions).toContain("practitioner.credential_removed");
     expect(actions).toContain("practitioner.assigned");
     expect(actions).toContain("practitioner.availability_added");
     expect(actions).toContain("practitioner.exception_added");

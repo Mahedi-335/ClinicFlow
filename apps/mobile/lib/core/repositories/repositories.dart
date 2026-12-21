@@ -389,6 +389,15 @@ class DemoClinicData
           taxMinor: 8500,
           paidMinor: 50000,
           refundState: 'requested',
+          refunds: [
+            InvoiceRefund(
+              id: 'demo-refund-1',
+              amountMinor: 20000,
+              reason: 'Duplicate charge at desk (demo)',
+              status: 'requested',
+              requestedByUserId: 'demo-billing-officer',
+            ),
+          ],
         ),
       ];
 

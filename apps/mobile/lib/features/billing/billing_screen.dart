@@ -23,9 +23,18 @@ class _BillingScreenState extends State<BillingScreen> {
   late List<Invoice> _invoices = DemoClinicData.instance.invoices();
 
   StatusChip _chip(Invoice invoice) {
-    if (invoice.refundState == 'requested') {
-      return const StatusChip(
-        label: 'Refund requested',
+    if (invoice.effectiveRefundState == 'requested') {
+      return StatusChip(
+        label: 'refund_requested'.tr,
+        icon: Icons.assignment_return_rounded,
+        color: ClinicColors.violet,
+        soft: ClinicColors.violetSoft,
+      );
+    }
+    if (invoice.effectiveRefundState == 'approved' &&
+        invoice.balanceMinor > 0) {
+      return StatusChip(
+        label: 'refund_approved'.tr,
         icon: Icons.assignment_return_rounded,
         color: ClinicColors.violet,
         soft: ClinicColors.violetSoft,
@@ -60,9 +69,12 @@ class _BillingScreenState extends State<BillingScreen> {
     final role = Get.find<ShellController>().role.value;
     final data = Get.find<ClinicData>();
     if (data.isLive) {
+      // Refund approvers (e.g. clinic administrator) open billing
+      // to decide, even without billing.create/payments.record.
       if (!Get.find<ShellController>().canAny([
         'billing.create',
         'payments.record',
+        'refunds.approve',
       ])) {
         return StateView.permission();
       }
@@ -79,7 +91,7 @@ class _BillingScreenState extends State<BillingScreen> {
     final revenue = _invoices.fold<int>(0, (sum, i) => sum + i.paidMinor);
     final outstanding = _invoices.fold<int>(
       0,
-      (sum, i) => sum + i.balanceMinor,
+      (sum, i) => sum + (i.balanceMinor > 0 ? i.balanceMinor : 0),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -324,6 +336,17 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
   late Invoice _invoice = widget.invoice;
   String _method = 'Cash';
   final _amount = TextEditingController();
+  bool _busy = false;
+
+  /// Sheet/dialog controllers live until this screen closes:
+  /// disposing right after pop breaks the exit animation rebuild.
+  final _sheetControllers = <TextEditingController>[];
+
+  TextEditingController _sheetController([String? text]) {
+    final controller = TextEditingController(text: text);
+    _sheetControllers.add(controller);
+    return controller;
+  }
 
   static const _methods = [
     ('Cash', Icons.payments_rounded),
@@ -332,10 +355,48 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     ('Mobile banking', Icons.phone_android_rounded),
   ];
 
+  ClinicData get _data => Get.find<ClinicData>();
+  ShellController get _shell => Get.find<ShellController>();
+
+  // Permission states mirror the backend exactly. Live: real
+  // permission codes. Demo: billing requests, administrator decides
+  // (the same separation the backend enforces between users).
+  bool get _canAdjust => _data.isLive
+      ? _shell.can('billing.create')
+      : _shell.role.value.canBilling;
+  bool get _canRecordPayment => _data.isLive
+      ? _shell.can('payments.record')
+      : _shell.role.value.canBilling;
+  bool get _canRequestRefund => _data.isLive
+      ? _shell.canAny(['payments.record', 'billing.create'])
+      : _shell.role.value.canBilling;
+  bool get _canApproveRefund => _data.isLive
+      ? _shell.can('refunds.approve')
+      : _shell.role.value == ClinicRole.administrator;
+  bool get _adjustable =>
+      _invoice.status != 'draft' && _invoice.status != 'void';
+
+  String get _currentUserId {
+    if (_data.isLive) return _shell.session?.user?.userId ?? '';
+    return _shell.role.value == ClinicRole.administrator
+        ? 'demo-administrator'
+        : 'demo-billing-officer';
+  }
+
   @override
   void dispose() {
     _amount.dispose();
+    for (final controller in _sheetControllers) {
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  Future<void> _refreshFromServer() async {
+    await _data.refreshInvoices();
+    final updated =
+        _data.invoices.where((i) => i.id == _invoice.id).firstOrNull;
+    if (mounted && updated != null) setState(() => _invoice = updated);
   }
 
   Future<void> _pay() async {
@@ -345,7 +406,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
       return;
     }
     final minor = (taka * 100).round();
-    final data = Get.find<ClinicData>();
+    final data = _data;
     if (data.isLive) {
       final method = switch (_method) {
         'Card' => 'card',
@@ -361,15 +422,8 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
           method: method,
           idempotencyKey: key,
         );
-        await data.refreshInvoices();
-        final updated =
-            data.invoices.where((i) => i.id == _invoice.id).firstOrNull;
-        if (mounted && updated != null) {
-          setState(() {
-            _invoice = updated;
-            _amount.clear();
-          });
-        }
+        await _refreshFromServer();
+        if (mounted) setState(() => _amount.clear());
         showClinicSnack('${formatMoney(minor)} received by $_method.');
       } on ApiException catch (e) {
         if (e.isNetwork) {
@@ -393,6 +447,383 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     });
     showClinicSnack('${formatMoney(minor)} received by $_method (demo).');
   }
+
+  /* Adjustments ---------------------------------------------------- */
+
+  Future<void> _adjustSheet() async {
+    var kind = 'credit';
+    final amount = _sheetController();
+    final reason = _sheetController();
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final minor = _parseMinor(amount.text);
+          final signed = kind == 'debit' ? minor : -minor;
+          final newBalance = _invoice.balanceMinor + signed;
+          return _SheetBody(
+            title: 'adjust_invoice'.tr,
+            children: [
+              RadioGroup<String>(
+                groupValue: kind,
+                onChanged: (v) => setSheetState(() => kind = v ?? kind),
+                child: Column(
+                  children: [
+                    for (final option in const [
+                      ('credit', 'adjust_credit', 'adjust_credit_sub'),
+                      ('write_off', 'adjust_write_off', 'adjust_write_off_sub'),
+                      ('debit', 'adjust_debit', 'adjust_debit_sub'),
+                    ])
+                      RadioListTile<String>(
+                        value: option.$1,
+                        title: Text(option.$2.tr),
+                        subtitle: Text(option.$3.tr),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: Space.md),
+              TextField(
+                controller: amount,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setSheetState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'amount_taka'.tr,
+                  prefixIcon: const Icon(Icons.payments_rounded),
+                ),
+              ),
+              const SizedBox(height: Space.md),
+              TextField(
+                controller: reason,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: 'adjustment_reason'.tr,
+                  prefixIcon: const Icon(Icons.edit_note_rounded),
+                ),
+              ),
+              const SizedBox(height: Space.lg),
+              _MoneyRow(
+                label: 'new_balance'.tr,
+                minor: newBalance,
+                bold: true,
+                big: true,
+                color: newBalance <= 0 ? ClinicColors.green : ClinicColors.red,
+              ),
+              const SizedBox(height: Space.lg),
+              PrimaryButton(
+                label: 'adjust_invoice'.tr,
+                icon: Icons.tune_rounded,
+                onPressed: () async {
+                  if (minor <= 0 || reason.text.trim().isEmpty) {
+                    showClinicSnack('enter_amount_reason'.tr);
+                    return;
+                  }
+                  if (kind != 'debit' && minor > _invoice.payableMinor) {
+                    showClinicSnack('credit_too_large'.tr);
+                    return;
+                  }
+                  final ok = await _saveAdjustment(
+                    kind,
+                    minor,
+                    reason.text.trim(),
+                  );
+                  if (ok && sheetContext.mounted) {
+                    Navigator.of(sheetContext).pop(true);
+                  }
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (saved == true && mounted) setState(() {});
+  }
+
+  Future<bool> _saveAdjustment(String kind, int minor, String reason) async {
+    if (_busy) return false;
+    setState(() => _busy = true);
+    try {
+      if (_data.isLive) {
+        await _data.repositories.addInvoiceAdjustment(
+          _invoice.id,
+          kind: kind,
+          amountMinor: minor,
+          reason: reason,
+        );
+        await _refreshFromServer();
+        showClinicSnack('adjustment_saved'.tr);
+      } else {
+        final adjustment = InvoiceAdjustment(
+          id: 'demo-adj-${DateTime.now().microsecondsSinceEpoch}',
+          kind: kind,
+          amountMinor: minor,
+          reason: reason,
+          createdAt: DateTime.now(),
+        );
+        setState(() {
+          _invoice = _invoice.copyWith(
+            adjustmentMinor: _invoice.adjustmentMinor + adjustment.signedMinor,
+            adjustments: [..._invoice.adjustments, adjustment],
+          );
+        });
+        showClinicSnack('demo_adjustment_saved'.tr);
+      }
+      return true;
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /* Refunds -------------------------------------------------------- */
+
+  Future<void> _refundRequestSheet() async {
+    final amount = _sheetController(
+      (_invoice.refundableMinor / 100).toStringAsFixed(2),
+    );
+    final reason = _sheetController();
+    var method = 'Cash';
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final minor = _parseMinor(amount.text);
+          return _SheetBody(
+            title: 'request_refund'.tr,
+            children: [
+              _MoneyRow(
+                label: 'refundable'.tr,
+                minor: _invoice.refundableMinor,
+                bold: true,
+              ),
+              const SizedBox(height: Space.md),
+              TextField(
+                controller: amount,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setSheetState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'amount_taka'.tr,
+                  prefixIcon: const Icon(Icons.payments_rounded),
+                ),
+              ),
+              const SizedBox(height: Space.md),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: method,
+                decoration: const InputDecoration(
+                  labelText: 'Method',
+                  prefixIcon: Icon(Icons.account_balance_wallet_rounded),
+                ),
+                items: [
+                  for (final (label, _) in _methods)
+                    DropdownMenuItem(value: label, child: Text(label)),
+                ],
+                onChanged: (v) => setSheetState(() => method = v ?? method),
+              ),
+              const SizedBox(height: Space.md),
+              TextField(
+                controller: reason,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: 'refund_reason'.tr,
+                  prefixIcon: const Icon(Icons.edit_note_rounded),
+                ),
+              ),
+              const SizedBox(height: Space.lg),
+              PrimaryButton(
+                label: 'request_refund'.tr,
+                icon: Icons.assignment_return_rounded,
+                onPressed: () async {
+                  if (minor <= 0 || reason.text.trim().isEmpty) {
+                    showClinicSnack('enter_amount_reason'.tr);
+                    return;
+                  }
+                  if (minor > _invoice.refundableMinor) {
+                    showClinicSnack('refund_too_large'.tr);
+                    return;
+                  }
+                  final ok = await _saveRefundRequest(
+                    minor,
+                    reason.text.trim(),
+                    method,
+                  );
+                  if (ok && sheetContext.mounted) {
+                    Navigator.of(sheetContext).pop(true);
+                  }
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (saved == true && mounted) setState(() {});
+  }
+
+  Future<bool> _saveRefundRequest(
+    int minor,
+    String reason,
+    String methodLabel,
+  ) async {
+    if (_busy) return false;
+    setState(() => _busy = true);
+    try {
+      if (_data.isLive) {
+        await _data.repositories.requestRefund(
+          _invoice.id,
+          amountMinor: minor,
+          reason: reason,
+          method: switch (methodLabel) {
+            'Card' => 'card',
+            'Bank' => 'bank_transfer',
+            'Mobile banking' => 'mobile_banking',
+            _ => 'cash',
+          },
+        );
+        await _refreshFromServer();
+        showClinicSnack('refund_request_saved'.tr);
+      } else {
+        final refund = InvoiceRefund(
+          id: 'demo-refund-${DateTime.now().microsecondsSinceEpoch}',
+          amountMinor: minor,
+          reason: reason,
+          status: 'requested',
+          requestedByUserId: _currentUserId,
+          createdAt: DateTime.now(),
+        );
+        setState(() {
+          _invoice = _invoice.copyWith(
+            refundState: 'requested',
+            refunds: [..._invoice.refunds, refund],
+          );
+        });
+        showClinicSnack('demo_refund_request_saved'.tr);
+      }
+      return true;
+    } on ApiException catch (e) {
+      showClinicSnack(e.message);
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _decideRefund(InvoiceRefund refund, bool approve) async {
+    if (refund.requestedByUserId == _currentUserId) {
+      showClinicSnack('refund_self_blocked'.tr);
+      return;
+    }
+    final note = _sheetController();
+    final newBalance = approve
+        ? _invoice.balanceMinor + refund.amountMinor
+        : _invoice.balanceMinor;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(approve ? 'approve_refund'.tr : 'reject_refund'.tr),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _MoneyRow(
+              label: 'refunds'.tr,
+              minor: refund.amountMinor,
+              bold: true,
+            ),
+            _MoneyRow(
+              label: 'new_balance'.tr,
+              minor: newBalance,
+              bold: true,
+              color: newBalance <= 0 ? ClinicColors.green : ClinicColors.red,
+            ),
+            const SizedBox(height: Space.md),
+            TextField(
+              controller: note,
+              maxLines: 2,
+              decoration: InputDecoration(labelText: 'decision_note'.tr),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text('cancel'.tr),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(approve ? 'approve_refund'.tr : 'reject_refund'.tr),
+          ),
+        ],
+      ),
+    );
+    final noteText = note.text.trim();
+    if (confirmed != true || _busy) return;
+    setState(() => _busy = true);
+    try {
+      if (_data.isLive) {
+        await _data.repositories.decideRefund(
+          refund.id,
+          approve: approve,
+          note: noteText.isEmpty ? null : noteText,
+        );
+        await _refreshFromServer();
+        showClinicSnack(
+          approve ? 'refund_approved_saved'.tr : 'refund_rejected_saved'.tr,
+        );
+      } else {
+        setState(() {
+          _invoice = _invoice.copyWith(
+            paidMinor: approve
+                ? _invoice.paidMinor - refund.amountMinor
+                : _invoice.paidMinor,
+            refundState: approve ? 'approved' : 'rejected',
+            refunds: [
+              for (final r in _invoice.refunds)
+                if (r.id == refund.id)
+                  r.copyWith(
+                    status: approve ? 'approved' : 'rejected',
+                    decisionNote: noteText.isEmpty ? null : noteText,
+                  )
+                else
+                  r,
+            ],
+          );
+        });
+        showClinicSnack(
+          approve
+              ? 'demo_refund_approved_saved'.tr
+              : 'demo_refund_rejected_saved'.tr,
+        );
+      }
+    } on ApiException catch (e) {
+      // Includes the backend self-approval 403.
+      showClinicSnack(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  int _parseMinor(String text) {
+    final taka = double.tryParse(text.trim());
+    if (taka == null || taka <= 0) return 0;
+    return (taka * 100).round();
+  }
+
+  String _adjustmentKindLabel(String kind) => switch (kind) {
+        'write_off' => 'adjust_write_off'.tr,
+        'debit' => 'adjust_debit'.tr,
+        _ => 'adjust_credit'.tr,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -426,6 +857,18 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
                 bold: true,
                 big: true,
               ),
+              if (_invoice.adjustmentMinor != 0) ...[
+                _MoneyRow(
+                  label: 'invoice_adjustments'.tr,
+                  minor: _invoice.adjustmentMinor,
+                ),
+                _MoneyRow(
+                  label: 'payable_after_adjustment'.tr,
+                  minor: _invoice.payableMinor,
+                  bold: true,
+                  big: true,
+                ),
+              ],
               _MoneyRow(label: 'paid'.tr, minor: _invoice.paidMinor),
               _MoneyRow(
                 label: 'balance_due'.tr,
@@ -438,7 +881,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
           ),
         ),
         const SizedBox(height: Space.xl),
-        if (_invoice.balanceMinor > 0) ...[
+        if (_invoice.balanceMinor > 0 && _canRecordPayment) ...[
           SectionHeader(
             title: 'record_payment'.tr,
             subtitle: 'Choose a method, enter the amount received',
@@ -477,7 +920,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
               color: ClinicColors.ink,
             ),
             decoration: InputDecoration(
-              labelText: 'Amount (৳)',
+              labelText: 'amount_taka'.tr,
               hintText: (_invoice.balanceMinor / 100).toStringAsFixed(2),
               prefixIcon: const Icon(Icons.payments_rounded),
             ),
@@ -486,39 +929,20 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
           PrimaryButton(
             label: 'record_payment'.tr,
             icon: Icons.task_alt_rounded,
-            onPressed: _pay,
+            onPressed: _busy ? null : _pay,
           ),
-          const SizedBox(height: Space.md),
+          const SizedBox(height: Space.xl),
         ],
-        if (largeText) ...[
-          OutlinedButton.icon(
-            onPressed: () =>
-                Get.to<void>(() => ReceiptScreen(invoice: _invoice)),
-            icon: const Icon(Icons.receipt_long_rounded),
-            label: Text('receipt'.tr),
-          ),
-          const SizedBox(height: Space.md),
-          _refundButton(),
-        ] else
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () =>
-                      Get.to<void>(() => ReceiptScreen(invoice: _invoice)),
-                  icon: const Icon(Icons.receipt_long_rounded),
-                  label: Text(
-                    'receipt'.tr,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(child: _refundButton()),
-            ],
-          ),
-        const SizedBox(height: Space.lg),
+        _adjustmentsSection(),
+        const SizedBox(height: Space.xl),
+        _refundsSection(),
+        const SizedBox(height: Space.xl),
+        OutlinedButton.icon(
+          onPressed: () => Get.to<void>(() => ReceiptScreen(invoice: _invoice)),
+          icon: const Icon(Icons.receipt_long_rounded),
+          label: Text('receipt'.tr),
+        ),
+        const SizedBox(height: Space.md),
         OutlinedButton(
           onPressed: () => Get.back<Invoice>(result: _invoice),
           child: const Text('Done'),
@@ -527,50 +951,233 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     );
   }
 
-  Widget _refundButton() {
-    return OutlinedButton.icon(
-      onPressed: () async {
-        final data = Get.find<ClinicData>();
-        if (data.isLive && _invoice.refundState != 'requested') {
-          try {
-            await data.repositories.requestRefund(
-              _invoice.id,
-              amountMinor: _invoice.paidMinor,
-              reason: 'Refund requested from app',
-            );
-            await data.refreshInvoices();
-            if (mounted) {
-              setState(() {
-                _invoice = _invoice.copyWith(refundState: 'requested');
-              });
-            }
-            showClinicSnack('Refund requested. Approval is traceable.');
-          } on ApiException catch (e) {
-            showClinicSnack(e.message);
-          }
-          return;
-        }
-        if (_invoice.refundState == 'requested') {
-          setState(() {
-            _invoice = _invoice.copyWith(refundState: 'approved');
-          });
-          showClinicSnack('Refund approved with traceable entry (demo).');
-        } else {
-          setState(() {
-            _invoice = _invoice.copyWith(refundState: 'requested');
-          });
-          showClinicSnack('Refund requested (demo).');
-        }
-      },
-      icon: const Icon(Icons.assignment_return_rounded),
-      label: Text(
-        _invoice.refundState == 'requested'
-            ? 'Approve refund'
-            : _invoice.refundState == 'approved'
-                ? 'Refund approved'
-                : 'Request refund',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+  /// Adjustments live here only: history, reason and balance effect.
+  Widget _adjustmentsSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(title: 'invoice_adjustments'.tr),
+        const SizedBox(height: Space.md),
+        PremiumCard(
+          padding: const EdgeInsets.all(Space.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_invoice.adjustments.isEmpty)
+                Text(
+                  'No adjustments yet.',
+                  style: TextStyle(color: ClinicColors.slate, fontSize: 13.5),
+                )
+              else
+                for (final adjustment in _invoice.adjustments) ...[
+                  _MoneyRow(
+                    label:
+                        '${_adjustmentKindLabel(adjustment.kind)} · ${adjustment.reason}',
+                    minor: adjustment.signedMinor,
+                  ),
+                ],
+              const SizedBox(height: Space.md),
+              if (_canAdjust && _adjustable)
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _adjustSheet,
+                  icon: const Icon(Icons.tune_rounded),
+                  label: Text('adjust_invoice'.tr),
+                )
+              else
+                _PermissionNote(
+                  text: _adjustable
+                      ? 'adjustment_locked'.tr
+                      : 'Adjustments apply to issued invoices only.',
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Refunds live here only: request, approve/reject with the
+  /// different-user rule, and the balance effect of approval.
+  Widget _refundsSection() {
+    final pending = _invoice.pendingRefund;
+    final selfRequested =
+        pending != null && pending.requestedByUserId == _currentUserId;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          title: 'refunds'.tr,
+          subtitle:
+              '${'refundable'.tr}: ${formatMoney(_invoice.refundableMinor)}',
+        ),
+        const SizedBox(height: Space.md),
+        PremiumCard(
+          padding: const EdgeInsets.all(Space.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_invoice.refunds.isEmpty)
+                Text(
+                  'No refunds yet.',
+                  style: TextStyle(color: ClinicColors.slate, fontSize: 13.5),
+                )
+              else
+                for (final refund in _invoice.refunds) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              formatMoney(refund.amountMinor),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: ClinicColors.ink,
+                              ),
+                            ),
+                            Text(
+                              refund.decisionNote == null ||
+                                      refund.decisionNote!.isEmpty
+                                  ? refund.reason
+                                  : '${refund.reason} · ${refund.decisionNote}',
+                              style: TextStyle(
+                                color: ClinicColors.slate,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: Space.md),
+                      StatusChip(
+                        label: switch (refund.status) {
+                          'approved' => 'refund_approved'.tr,
+                          'rejected' => 'refund_rejected'.tr,
+                          _ => 'refund_requested'.tr,
+                        },
+                        icon: Icons.assignment_return_rounded,
+                        color: refund.status == 'approved'
+                            ? ClinicColors.green
+                            : refund.status == 'rejected'
+                                ? ClinicColors.red
+                                : ClinicColors.violet,
+                        soft: refund.status == 'approved'
+                            ? ClinicColors.greenSoft
+                            : refund.status == 'rejected'
+                                ? ClinicColors.redSoft
+                                : ClinicColors.violetSoft,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: Space.md),
+                ],
+              if (pending != null) ...[
+                if (_canApproveRefund && !selfRequested)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FilledButton.icon(
+                        onPressed:
+                            _busy ? null : () => _decideRefund(pending, true),
+                        icon: const Icon(Icons.task_alt_rounded),
+                        label: Text(
+                          'approve_refund'.tr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(height: Space.sm),
+                      OutlinedButton.icon(
+                        onPressed:
+                            _busy ? null : () => _decideRefund(pending, false),
+                        icon: const Icon(Icons.cancel_rounded),
+                        label: Text(
+                          'reject_refund'.tr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  _PermissionNote(
+                    text: selfRequested
+                        ? 'refund_self_blocked'.tr
+                        : 'refund_waiting_approver'.tr,
+                  ),
+                const SizedBox(height: Space.md),
+              ],
+              if (_canRequestRefund && _invoice.refundableMinor > 0)
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _refundRequestSheet,
+                  icon: const Icon(Icons.assignment_return_rounded),
+                  label: Text('request_refund'.tr),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PermissionNote extends StatelessWidget {
+  const _PermissionNote({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.lock_rounded, size: 16, color: ClinicColors.slate),
+        const SizedBox(width: Space.sm),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(color: ClinicColors.slate, fontSize: 13),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SheetBody extends StatelessWidget {
+  const _SheetBody({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        Space.page,
+        Space.sm,
+        Space.page,
+        Space.page + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: ClinicColors.ink,
+              ),
+            ),
+            const SizedBox(height: Space.lg),
+            ...children,
+          ],
+        ),
       ),
     );
   }
@@ -584,9 +1191,9 @@ class _InvoiceHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paidOff = invoice.balanceMinor <= 0;
-    final fraction = invoice.totalMinor == 0
+    final fraction = invoice.payableMinor <= 0
         ? 0.0
-        : (invoice.paidMinor / invoice.totalMinor).clamp(0.0, 1.0);
+        : (invoice.paidMinor / invoice.payableMinor).clamp(0.0, 1.0);
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -922,6 +1529,18 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                     bold: true,
                     big: true,
                   ),
+                  if (invoice.adjustmentMinor != 0) ...[
+                    _MoneyRow(
+                      label: 'invoice_adjustments'.tr,
+                      minor: invoice.adjustmentMinor,
+                    ),
+                    _MoneyRow(
+                      label: 'payable_after_adjustment'.tr,
+                      minor: invoice.payableMinor,
+                      bold: true,
+                      big: true,
+                    ),
+                  ],
                   _MoneyRow(label: 'paid'.tr, minor: invoice.paidMinor),
                   _MoneyRow(
                     label: 'balance_due'.tr,
@@ -1221,9 +1840,9 @@ class _BalanceBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fraction = invoice.totalMinor == 0
+    final fraction = invoice.payableMinor <= 0
         ? 0.0
-        : (invoice.paidMinor / invoice.totalMinor).clamp(0.0, 1.0);
+        : (invoice.paidMinor / invoice.payableMinor).clamp(0.0, 1.0);
     return Semantics(
       label: '${(fraction * 100).round()} percent paid',
       child: Column(
@@ -1256,7 +1875,7 @@ class _BalanceBar extends StatelessWidget {
               const SizedBox(width: Space.sm),
               Expanded(
                 child: Text(
-                  '${formatMoney(invoice.paidMinor)} of ${formatMoney(invoice.totalMinor)}',
+                  '${formatMoney(invoice.paidMinor)} of ${formatMoney(invoice.payableMinor)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,

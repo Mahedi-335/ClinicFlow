@@ -121,6 +121,22 @@ export class PractitionersController {
     return run(() => this.clinic.addCredential(principal, id, input, meta(ip, userAgent)));
   }
 
+  @Patch(":id/credentials/:credentialId")
+  @RequirePermission("facility.manage")
+  updateCredential(
+    @CurrentPrincipal() principal: Principal,
+    @Param("id") id: string,
+    @Param("credentialId") credentialId: string,
+    @Body() body: unknown,
+    @Ip() ip: string,
+    @Headers("user-agent") userAgent?: string,
+  ): Promise<unknown> {
+    const input = parseBody(practitionerCredentialInputSchema, body);
+    return run(() =>
+      this.clinic.updateCredential(principal, id, credentialId, input, meta(ip, userAgent)),
+    );
+  }
+
   @Delete(":id/credentials/:credentialId")
   @HttpCode(200)
   @RequirePermission("facility.manage")

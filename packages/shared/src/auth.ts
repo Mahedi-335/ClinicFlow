@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PERMISSIONS, ROLES } from "./permissions";
+import { PERMISSIONS, STAFF_ASSIGNABLE_ROLES } from "./permissions";
 
 /** Clinic modules an organization can enable or disable (Phase 3). */
 export const MODULES = [
@@ -75,7 +75,7 @@ export const passwordResetConfirmSchema = z.object({
 export const inviteUserSchema = z.object({
   email,
   displayName: z.string().trim().min(2).max(160),
-  role: z.enum(ROLES),
+  role: z.enum(STAFF_ASSIGNABLE_ROLES),
   facilityId: z.string().uuid().nullable().optional(),
 });
 export type InviteUserInput = z.infer<typeof inviteUserSchema>;
@@ -96,7 +96,7 @@ export const roleAssignmentSchema = z.object({
   assignments: z
     .array(
       z.object({
-        role: z.enum(ROLES),
+        role: z.enum(STAFF_ASSIGNABLE_ROLES),
         facilityId: z.string().uuid().nullable().default(null),
       }),
     )

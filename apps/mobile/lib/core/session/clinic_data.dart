@@ -7,6 +7,7 @@ import '../api/queue_socket.dart';
 import '../models/models.dart';
 import '../repositories/api_repositories.dart';
 import '../repositories/repositories.dart';
+import 'display_settings.dart';
 import 'reminder_settings.dart';
 import 'session.dart';
 
@@ -52,6 +53,44 @@ class ClinicData extends GetxController {
     if (isLive) await _reminderSettings.save(preset);
   }
 
+  /// Waiting-room display selection (owner: Queue screen settings
+  /// card only). Independent of the active facility switcher: a
+  /// wall screen can show another branch/doctor than the one this
+  /// device is working in. Live: persisted on this device. Demo:
+  /// memory only, labelled in the UI, never stored.
+  late final DisplaySettingsStore _displaySettings =
+      DisplaySettingsStore(session.store);
+  final displayFacilityId = RxnString();
+  final displayPractitionerId = RxnString();
+  bool _displaySelectionLoaded = false;
+
+  DisplaySelection get displaySelection => DisplaySelection(
+        facilityId: displayFacilityId.value,
+        practitionerId: displayPractitionerId.value,
+      );
+
+  Future<void> ensureDisplaySelectionLoaded() async {
+    if (!isLive || _displaySelectionLoaded) return;
+    try {
+      final stored = await _displaySettings.load();
+      displayFacilityId.value = stored.facilityId;
+      displayPractitionerId.value = stored.practitionerId;
+    } catch (_) {
+      // Unreadable storage falls back to the active facility.
+    }
+    _displaySelectionLoaded = true;
+  }
+
+  Future<void> selectDisplay({
+    required String? facilityId,
+    required String? practitionerId,
+  }) async {
+    displayFacilityId.value = facilityId;
+    displayPractitionerId.value = practitionerId;
+    _displaySelectionLoaded = true;
+    if (isLive) await _displaySettings.save(displaySelection);
+  }
+
   final online = true.obs;
   final loading = false.obs;
   final error = RxnString();
@@ -81,7 +120,55 @@ class ClinicData extends GetxController {
   bool get isDemo => session.isDemo;
   String? get facilityId => session.facilityId;
 
+  /// Active facility as an observable, so the More > Settings
+  /// switcher (its one owner place) re-renders on switch. Synced
+  /// from the session on start and on every accepted switch.
+  final activeFacilityId = RxnString();
+
+  /// Bumped on every accepted facility switch. Screens that load
+  /// per-facility data outside [loadAll] can watch this to reload;
+  /// dashboard/queue/lists are refreshed by [switchFacility] itself.
+  final facilityRevision = 0.obs;
+
+  void _syncActiveFacility() => activeFacilityId.value = session.facilityId;
+
+  /// Switch the active facility (owner: More > Settings only).
+  ///
+  /// Live: the session refuses facilities outside the user's grants
+  /// and persists accepted choices in secure storage. Facility-
+  /// scoped lists are cleared first so the previous facility's
+  /// patients/queue/dashboard never show under the new one, then
+  /// everything reloads for the new facility (permission checks in
+  /// [loadAll] re-run against the new facility's grants) and the
+  /// queue socket re-subscribes to it. Demo: memory-only switch,
+  /// labelled in the UI, no network.
+  /// Returns false when refused or already active.
+  Future<bool> switchFacility(String id) async {
+    if (id == session.facilityId) return false;
+    if (!await session.selectFacility(id)) return false;
+    _syncActiveFacility();
+    facilityRevision.value++;
+    if (!isLive) return true;
+    patients.clear();
+    appointments.clear();
+    queue.clear();
+    invoices.clear();
+    diagnosticOrders.clear();
+    dashboard.clear();
+    queueDisplay.clear();
+    error.value = null;
+    await stop();
+    await loadAll();
+    await _connectSocket();
+    return true;
+  }
+
   Future<void> start() async {
+    if (!isLive) {
+      // DEMO_MODE build: same demo default branch as Explore demo.
+      session.facilityId ??= 'demo-fac-main';
+    }
+    _syncActiveFacility();
     if (!isLive) {
       // Demo never shows the live stored reminder choice.
       reminderPreset.value = ReminderPreset.dayAndTwoHours;
@@ -90,9 +177,13 @@ class ClinicData extends GetxController {
       // patient data can show behind demo screens, then stay
       // completely offline (demo repositories only).
       await clearSessionState();
+      // Demo display selection: memory only, demo main branch.
+      displayFacilityId.value = 'demo-fac-main';
+      displayPractitionerId.value = null;
       return;
     }
     await ensureReminderPresetLoaded();
+    await ensureDisplaySelectionLoaded();
     await _restoreCache();
     await loadAll();
     await _connectSocket();
@@ -114,6 +205,9 @@ class ClinicData extends GetxController {
     notificationsError.value = null;
     reminderPreset.value = ReminderPreset.dayAndTwoHours;
     _reminderPresetLoaded = false;
+    displayFacilityId.value = null;
+    displayPractitionerId.value = null;
+    _displaySelectionLoaded = false;
     dashboard.clear();
     queueDisplay.clear();
     error.value = null;
@@ -121,6 +215,7 @@ class ClinicData extends GetxController {
     pendingCount.value = 0;
     queueConnection.value = QueueConnection.disconnected;
     loading.value = false;
+    _syncActiveFacility();
   }
 
   Future<void> stop() async {
@@ -155,15 +250,19 @@ class ClinicData extends GetxController {
     await _socket!.connect(facilityId: facility);
   }
 
+  // Cache is keyed by facility: another facility's last-known
+  // patients/dashboard must never restore under the active one.
+  String _cacheKey(String name) => '$name.${facilityId ?? 'none'}';
+
   Future<void> _restoreCache() async {
     try {
-      final cachedPatients = await cache.loadJson('patients');
+      final cachedPatients = await cache.loadJson(_cacheKey('patients'));
       if (cachedPatients is List) {
         patients.assignAll([
           for (final p in asMapList(cachedPatients)) patientFromJson(p),
         ]);
       }
-      final cachedDashboard = await cache.loadJson('dashboard');
+      final cachedDashboard = await cache.loadJson(_cacheKey('dashboard'));
       if (cachedDashboard is Map) {
         dashboard.assignAll(asMap(cachedDashboard));
       }
@@ -200,7 +299,8 @@ class ClinicData extends GetxController {
           _loadAppointments(),
         if (session.canAny(['queue.manage', 'appointments.manage']))
           _loadQueue(),
-        if (session.canAny(['billing.create', 'payments.record']))
+        if (session
+            .canAny(['billing.create', 'payments.record', 'refunds.approve']))
           _loadInvoices(),
         if (session.canAny([
           'diagnostics.order',
@@ -222,7 +322,7 @@ class ClinicData extends GetxController {
         final result =
             await repositories.searchPatients(query, facilityId: facilityId);
         patients.assignAll(result);
-        await cache.saveJson('patients', [
+        await cache.saveJson(_cacheKey('patients'), [
           for (final p in result)
             {
               'id': p.id,
@@ -250,7 +350,7 @@ class ClinicData extends GetxController {
         queueDisplay.assignAll(
           await repositories.queueDisplay(facilityId: facilityId),
         );
-        await cache.saveJson('queue', [
+        await cache.saveJson(_cacheKey('queue'), [
           for (final e in queue)
             {'id': e.id, 'token': e.token, 'status': e.status.name},
         ]);
@@ -269,7 +369,7 @@ class ClinicData extends GetxController {
   Future<void> _loadDashboard() => _guard(() async {
         final result = await repositories.dashboard(facilityId: facilityId);
         dashboard.assignAll(result);
-        await cache.saveJson('dashboard', result);
+        await cache.saveJson(_cacheKey('dashboard'), result);
       });
 
   Future<void> _loadPractitioners() => _guard(() async {

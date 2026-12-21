@@ -43,6 +43,8 @@ abstract final class StorageKeys {
   static const organizationSlug = 'cf.organization_slug';
   static const facilityId = 'cf.facility_id';
   static const reminderPreset = 'cf.reminder_preset';
+  static const displayFacilityId = 'cf.display_facility_id';
+  static const displayPractitionerId = 'cf.display_practitioner_id';
   static String draft(String name) => 'cf.draft.$name';
   static String cache(String name) => 'cf.cache.$name';
 }
@@ -118,6 +120,16 @@ class SessionUser {
         for (final r in roles)
           if (r.facilityId != null) r.facilityId!,
       };
+
+  /// An org-wide grant (facilityId null) covers every facility.
+  bool get hasOrgWideGrant => roles.any((r) => r.facilityId == null);
+
+  /// May this user work in [facilityId] at all? Org-wide grant: yes.
+  /// Otherwise only facilities named by a scoped grant. This is the
+  /// facility-switcher rule; per-action permissions stay in
+  /// [hasPermission].
+  bool canAccessFacility(String facilityId) =>
+      hasOrgWideGrant || facilityIds.contains(facilityId);
 }
 
 class Facility {
@@ -206,7 +218,9 @@ class SessionController implements TokenProvider {
     _demoSession = true;
     user = null;
     facilities = const [];
-    facilityId = null;
+    // Demo default branch (DemoPractitioners.facilities.first);
+    // switching in More > Settings changes it in memory only.
+    facilityId = 'demo-fac-main';
     organizationSlug = null;
     _accessToken = null;
     _refreshToken = null;
@@ -405,6 +419,16 @@ class SessionController implements TokenProvider {
     await _loadFacilities();
   }
 
+  /// Facilities this user may switch to. `GET /facilities` returns
+  /// every facility in the organization, so scoped grants are
+  /// filtered here: org-wide grant = all, otherwise only the
+  /// facilities named by the user's grants.
+  List<Facility> get allowedFacilities {
+    final current = user;
+    if (current == null) return const [];
+    return facilities.where((f) => current.canAccessFacility(f.id)).toList();
+  }
+
   Future<void> _loadFacilities() async {
     try {
       facilities = [
@@ -414,16 +438,32 @@ class SessionController implements TokenProvider {
     } catch (_) {
       facilities = const [];
     }
-    if (facilityId == null || !facilities.any((f) => f.id == facilityId)) {
-      facilityId = facilities.isEmpty ? null : facilities.first.id;
+    // Keep the stored/current choice only while it is still one the
+    // user's grants allow (grants can be revoked, or another user
+    // signed in on this device); otherwise fall back to the first
+    // allowed facility.
+    final allowed = allowedFacilities;
+    if (facilityId == null || !allowed.any((f) => f.id == facilityId)) {
+      facilityId = allowed.isEmpty ? null : allowed.first.id;
     }
   }
 
-  Future<void> selectFacility(String id) async {
+  /// Switch the active facility. Live: refused (returns false,
+  /// nothing persisted) when the user's grants do not cover [id];
+  /// accepted choices persist in secure storage so a restart
+  /// restores them. Demo: memory only, never written over live
+  /// prefs, and demo facility ids are accepted as-is.
+  Future<bool> selectFacility(String id) async {
+    if (isDemo) {
+      facilityId = id;
+      return true;
+    }
+    if (user != null && !allowedFacilities.any((f) => f.id == id)) {
+      return false;
+    }
     facilityId = id;
-    // Demo choices stay in memory; never written over live prefs.
-    if (isDemo) return;
     await store.write(StorageKeys.facilityId, id);
+    return true;
   }
 
   Future<void> logout() async {

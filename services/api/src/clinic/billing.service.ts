@@ -61,6 +61,8 @@ export const BILLING_READ_PERMISSIONS: Permission[] = [
   "billing.create",
   "payments.record",
   "reports.read",
+  // A refund approver must be able to open the invoice to decide.
+  "refunds.approve",
 ];
 
 export function requireBillingPermission(

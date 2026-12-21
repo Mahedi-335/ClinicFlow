@@ -1054,6 +1054,49 @@ export class ClinicService {
     });
   }
 
+  async updateCredential(
+    principal: Principal,
+    practitionerId: string,
+    credentialId: string,
+    input: PractitionerCredentialInput,
+    meta: RequestMeta = {},
+  ): Promise<Record<string, unknown>> {
+    return this.store.withTenant(principal.organizationId, async (tx) => {
+      await this.requirePractitioner(tx, principal, practitionerId);
+      let credential;
+      try {
+        credential = await tx.updateCredential(
+          principal.organizationId,
+          practitionerId,
+          credentialId,
+          {
+            credentialType: input.credentialType,
+            credentialNumber: input.credentialNumber,
+            issuingAuthority: input.issuingAuthority ?? null,
+            issuedOn: input.issuedOn ?? null,
+            expiresOn: input.expiresOn ?? null,
+            verified: input.verified,
+          },
+        );
+      } catch (error) {
+        if (error instanceof ClinicStoreConflict) throw new ClinicError(409, error.message);
+        throw error;
+      }
+      if (!credential) throw new ClinicError(404, "credential not found");
+      await tx.audit({
+        organizationId: principal.organizationId,
+        actorUserId: principal.userId,
+        action: "practitioner.credential_updated",
+        entityType: "practitioner",
+        entityId: practitionerId,
+        after: { credentialType: input.credentialType, verified: input.verified },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      });
+      return { ...credential };
+    });
+  }
+
   async deleteCredential(
     principal: Principal,
     practitionerId: string,

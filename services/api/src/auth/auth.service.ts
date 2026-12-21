@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   MODULES,
+  STAFF_ASSIGNABLE_ROLES,
   type InviteUserInput,
   type LoginInput,
   type ModuleCode,
@@ -145,6 +146,59 @@ export function principalHasPermissionInScope(
   facilityId?: string | null,
 ): boolean {
   return resolvePermissionScope(principal, permission, facilityId).allowed;
+}
+
+/**
+ * Staff-management guard rails, enforced here in the service (not
+ * only in the request schemas or the app UI) so a direct API call
+ * cannot bypass them:
+ * - invite / role assignment can never grant `organization_owner`
+ *   (created only by organization registration) or `patient`
+ *   (not a staff role);
+ * - nobody can change their own roles, suspend or revoke
+ *   themselves (checked in setMembershipStatus);
+ * - the last active organization owner cannot be suspended,
+ *   revoked or demoted, so an organization can never be left
+ *   with nobody able to manage it.
+ */
+function assertStaffAssignableRole(role: string): void {
+  if (!(STAFF_ASSIGNABLE_ROLES as readonly string[]).includes(role)) {
+    throw new AuthError(403, `role cannot be granted to staff: ${role}`);
+  }
+}
+
+function isOrgWideOwner(assignment: { role: string; facilityId: string | null }): boolean {
+  return assignment.role === "organization_owner" && assignment.facilityId === null;
+}
+
+/** Count active memberships holding an org-wide owner grant. A
+ *  facility-scoped owner grant does not count: it cannot manage
+ *  the organization as a whole. Invited/suspended/revoked owners
+ *  do not count either. */
+async function countActiveOrgOwners(tx: AuthStore, organizationId: string): Promise<number> {
+  const memberships = await tx.listMemberships(organizationId);
+  let count = 0;
+  for (const membership of memberships) {
+    if (membership.status !== "active") continue;
+    const roles = await tx.getMembershipRoles(organizationId, membership.id);
+    if (roles.some(isOrgWideOwner)) count += 1;
+  }
+  return count;
+}
+
+/** Reject removing org-wide ownership from the last active owner. */
+async function assertNotLastActiveOwner(
+  tx: AuthStore,
+  organizationId: string,
+  membership: MembershipRecord,
+  verb: string,
+): Promise<void> {
+  if (membership.status !== "active") return;
+  const roles = await tx.getMembershipRoles(organizationId, membership.id);
+  if (!roles.some(isOrgWideOwner)) return;
+  if ((await countActiveOrgOwners(tx, organizationId)) <= 1) {
+    throw new AuthError(409, `cannot ${verb} the last active organization owner`);
+  }
 }
 
 export class AuthService {
@@ -594,6 +648,7 @@ export class AuthService {
     input: InviteUserInput,
     meta: RequestMeta = {},
   ): Promise<{ membershipId: string; email: string; status: string }> {
+    assertStaffAssignableRole(input.role);
     return this.store.withTenant(principal.organizationId, async (tx) => {
       const organization = await tx.findOrganizationById(principal.organizationId);
       if (!organization) throw new AuthError(404, "organization not found");
@@ -744,6 +799,14 @@ export class AuthService {
       if (membership.userId === principal.userId && status !== "active") {
         throw new AuthError(409, "you cannot suspend or revoke your own membership");
       }
+      if (status !== "active") {
+        await assertNotLastActiveOwner(
+          tx,
+          principal.organizationId,
+          membership,
+          status === "suspended" ? "suspend" : "revoke",
+        );
+      }
       await tx.updateMembership(principal.organizationId, membershipId, { status });
       if (status !== "active") {
         await tx.revokeUserSessions(membership.userId, principal.organizationId);
@@ -773,9 +836,23 @@ export class AuthService {
     input: RoleAssignmentInput,
     meta: RequestMeta = {},
   ): Promise<MembershipRoleRecord[]> {
+    for (const assignment of input.assignments) {
+      assertStaffAssignableRole(assignment.role);
+    }
     return this.store.withTenant(principal.organizationId, async (tx) => {
       const membership = await tx.findMembershipById(principal.organizationId, membershipId);
       if (!membership) throw new AuthError(404, "membership not found");
+      // No self-service role changes at all: stripping your own
+      // roles could lock the organization out, and adding roles to
+      // yourself would break role separations (e.g. an administrator
+      // granting themselves clinical roles). Another manager must
+      // make the change.
+      if (membership.userId === principal.userId) {
+        throw new AuthError(409, "you cannot change your own roles");
+      }
+      // Replacing an active owner's roles demotes them (owner can
+      // never be re-granted here), so protect the last one.
+      await assertNotLastActiveOwner(tx, principal.organizationId, membership, "demote");
       for (const assignment of input.assignments) {
         if (assignment.facilityId) {
           const facility = await tx.findFacility(principal.organizationId, assignment.facilityId);

@@ -56,6 +56,7 @@ String buildReceiptShareText({
   required int subtotalMinor,
   int discountMinor = 0,
   int taxMinor = 0,
+  int adjustmentMinor = 0,
   required int totalMinor,
   required int paidMinor,
   required int balanceMinor,
@@ -80,6 +81,11 @@ String buildReceiptShareText({
       '${bangla ? 'ছাড়' : 'Discount'}: -${formatMoney(discountMinor)}',
     if (taxMinor > 0) '${bangla ? 'ট্যাক্স' : 'Tax'}: ${formatMoney(taxMinor)}',
     '${bangla ? 'মোট' : 'Total'}: ${formatMoney(totalMinor)}',
+    if (adjustmentMinor != 0)
+      '${bangla ? 'সমন্বয়' : 'Adjustment'}: ${formatMoney(adjustmentMinor)}',
+    if (adjustmentMinor != 0)
+      '${bangla ? 'সমন্বয়ের পর দেয়' : 'Payable after adjustment'}: '
+          '${formatMoney(totalMinor + adjustmentMinor)}',
     '${bangla ? 'পরিশোধিত' : 'Paid'}: ${formatMoney(paidMinor)}',
     '${bangla ? 'বকেয়া' : 'Balance due'}: ${formatMoney(balanceMinor)}',
     balanceMinor <= 0
@@ -111,6 +117,7 @@ String receiptShareTextFromInvoice(
     subtotalMinor: invoice.subtotalMinor,
     discountMinor: invoice.discountMinor,
     taxMinor: invoice.taxMinor,
+    adjustmentMinor: invoice.adjustmentMinor,
     totalMinor: invoice.totalMinor,
     paidMinor: invoice.paidMinor,
     balanceMinor: invoice.balanceMinor,
@@ -154,6 +161,7 @@ String? receiptShareTextFromReceiptData(
     subtotalMinor: _int(invoice['subtotalMinor']),
     discountMinor: _int(invoice['discountMinor']),
     taxMinor: _int(invoice['taxMinor']),
+    adjustmentMinor: _int(invoice['adjustmentMinor']),
     totalMinor: _int(invoice['totalMinor']),
     paidMinor: _int(invoice['paidMinor']),
     balanceMinor: _int(invoice['balanceDueMinor']),

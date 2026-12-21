@@ -536,6 +536,34 @@ export class MemoryClinicStore implements ClinicStore {
       (c) => c.organizationId === organizationId && c.practitionerId === practitionerId,
     );
   }
+  async updateCredential(
+    organizationId: string,
+    practitionerId: string,
+    credentialId: string,
+    patch: Omit<CredentialRecord, "id" | "organizationId" | "practitionerId">,
+  ): Promise<CredentialRecord | null> {
+    const credential = this.credentials.find(
+      (c) =>
+        c.organizationId === organizationId &&
+        c.practitionerId === practitionerId &&
+        c.id === credentialId,
+    );
+    if (!credential) return null;
+    if (
+      this.credentials.some(
+        (c) =>
+          c.id !== credentialId &&
+          c.organizationId === organizationId &&
+          c.practitionerId === practitionerId &&
+          c.credentialType === patch.credentialType &&
+          c.credentialNumber === patch.credentialNumber,
+      )
+    ) {
+      throw new ClinicStoreConflict("credential already recorded for this practitioner");
+    }
+    Object.assign(credential, patch);
+    return credential;
+  }
   async deleteCredential(
     organizationId: string,
     practitionerId: string,

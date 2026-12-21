@@ -1,7 +1,8 @@
 /// Practitioner management models mirroring the backend shapes in
 /// services/api/src/clinic/store.ts (PractitionerRecord,
-/// AssignmentRecord, AvailabilityRecord, ExceptionRecord,
-/// CapacityRuleRecord) and packages/shared/src/clinic.ts schemas.
+/// CredentialRecord, AssignmentRecord, AvailabilityRecord,
+/// ExceptionRecord, CapacityRuleRecord) and
+/// packages/shared/src/clinic.ts schemas.
 ///
 /// `dayOfWeek` follows the backend: 0 = Sunday … 6 = Saturday
 /// (JS `getUTCDay()` in clinic.service.ts). Times are facility-local
@@ -21,6 +22,7 @@ class Practitioner {
     this.consultationFeeCurrency,
     this.status = 'active',
     this.version = 1,
+    this.credentials = const [],
     this.assignments = const [],
     this.availability = const [],
     this.exceptions = const [],
@@ -43,6 +45,7 @@ class Practitioner {
 
   /// Sub-resources; only present on the detail response
   /// (`GET /practitioners/:id`), empty on list rows.
+  final List<PractitionerCredential> credentials;
   final List<PractitionerAssignment> assignments;
   final List<PractitionerAvailability> availability;
   final List<PractitionerException> exceptions;
@@ -70,6 +73,7 @@ class Practitioner {
     String? consultationFeeCurrency,
     String? status,
     int? version,
+    List<PractitionerCredential>? credentials,
     List<PractitionerAssignment>? assignments,
     List<PractitionerAvailability>? availability,
     List<PractitionerException>? exceptions,
@@ -88,12 +92,70 @@ class Practitioner {
           consultationFeeCurrency ?? this.consultationFeeCurrency,
       status: status ?? this.status,
       version: version ?? this.version,
+      credentials: credentials ?? this.credentials,
       assignments: assignments ?? this.assignments,
       availability: availability ?? this.availability,
       exceptions: exceptions ?? this.exceptions,
       capacityRules: capacityRules ?? this.capacityRules,
     );
   }
+}
+
+/// One credential on the practitioner detail (medical registration,
+/// degree, licence…). Mirrors CredentialRecord /
+/// practitionerCredentialInputSchema.
+class PractitionerCredential {
+  const PractitionerCredential({
+    required this.id,
+    required this.credentialType,
+    required this.credentialNumber,
+    this.issuingAuthority,
+    this.issuedOn,
+    this.expiresOn,
+    this.verified = false,
+  });
+
+  final String id;
+
+  /// medical_registration | degree | specialist | license | other
+  final String credentialType;
+  final String credentialNumber;
+  final String? issuingAuthority;
+
+  /// "YYYY-MM-DD" or null when not recorded.
+  final String? issuedOn;
+  final String? expiresOn;
+  final bool verified;
+}
+
+/// Backend credentialType enum, in display order.
+const practitionerCredentialTypes = [
+  'medical_registration',
+  'degree',
+  'specialist',
+  'license',
+  'other',
+];
+
+enum CredentialExpiry { none, valid, expiringSoon, expired }
+
+/// Expiry state for the detail chip. [expiresOn] is "YYYY-MM-DD";
+/// expiring within 90 days counts as soon so renewal is not missed.
+/// The expiry day itself is still valid.
+CredentialExpiry credentialExpiryStatus(String? expiresOn, {DateTime? today}) {
+  if (expiresOn == null || expiresOn.trim().isEmpty) {
+    return CredentialExpiry.none;
+  }
+  final expiry = DateTime.tryParse(expiresOn.trim());
+  if (expiry == null) return CredentialExpiry.none;
+  final now = today ?? DateTime.now();
+  final day = DateTime(now.year, now.month, now.day);
+  final expiryDay = DateTime(expiry.year, expiry.month, expiry.day);
+  if (expiryDay.isBefore(day)) return CredentialExpiry.expired;
+  if (expiryDay.difference(day).inDays <= 90) {
+    return CredentialExpiry.expiringSoon;
+  }
+  return CredentialExpiry.valid;
 }
 
 class PractitionerAssignment {

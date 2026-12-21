@@ -312,6 +312,68 @@ class InvoiceLine {
   final int amountMinor;
 }
 
+/// One append-only invoice adjustment (backend `invoice_adjustments`).
+/// [kind] is credit | write_off | debit; credit and write-off reduce
+/// what the patient owes, debit increases it. [amountMinor] is always
+/// positive; [signedMinor] carries the balance effect.
+class InvoiceAdjustment {
+  const InvoiceAdjustment({
+    required this.id,
+    required this.kind,
+    required this.amountMinor,
+    required this.reason,
+    this.createdAt,
+  });
+
+  final String id;
+  final String kind;
+  final int amountMinor;
+  final String reason;
+  final DateTime? createdAt;
+
+  int get signedMinor => kind == 'debit' ? amountMinor : -amountMinor;
+}
+
+/// One refund request and its decision (backend `refunds`).
+/// [status] is requested | approved | rejected. Approval is blocked
+/// for the requester server-side; the UI mirrors that rule.
+class InvoiceRefund {
+  const InvoiceRefund({
+    required this.id,
+    required this.amountMinor,
+    required this.reason,
+    required this.status,
+    this.method = 'cash',
+    this.requestedByUserId = '',
+    this.decisionNote,
+    this.createdAt,
+  });
+
+  final String id;
+  final int amountMinor;
+  final String reason;
+  final String status;
+  final String method;
+  final String requestedByUserId;
+  final String? decisionNote;
+  final DateTime? createdAt;
+
+  bool get isPending => status == 'requested';
+
+  InvoiceRefund copyWith({String? status, String? decisionNote}) {
+    return InvoiceRefund(
+      id: id,
+      amountMinor: amountMinor,
+      reason: reason,
+      status: status ?? this.status,
+      method: method,
+      requestedByUserId: requestedByUserId,
+      decisionNote: decisionNote ?? this.decisionNote,
+      createdAt: createdAt,
+    );
+  }
+}
+
 class Invoice {
   const Invoice({
     required this.id,
@@ -326,6 +388,9 @@ class Invoice {
     this.patientId = '',
     this.currency = 'BDT',
     this.createdAt,
+    this.adjustmentMinor = 0,
+    this.adjustments = const [],
+    this.refunds = const [],
   });
 
   final String id;
@@ -334,9 +399,13 @@ class Invoice {
   final List<InvoiceLine> lines;
   final int discountMinor;
   final int taxMinor;
+
+  /// Net paid: payments minus approved refunds (server-calculated).
   final int paidMinor;
 
-  /// null | requested | approved | rejected
+  /// Legacy summary when no refund records are loaded:
+  /// null | requested | approved | rejected. Prefer
+  /// [effectiveRefundState], which reads [refunds] first.
   final String? refundState;
   final String status;
   final String patientId;
@@ -345,12 +414,48 @@ class Invoice {
   /// Invoice creation time from the API; null in demo data.
   final DateTime? createdAt;
 
+  /// Signed sum of adjustments: negative for credit/write-off.
+  final int adjustmentMinor;
+  final List<InvoiceAdjustment> adjustments;
+  final List<InvoiceRefund> refunds;
+
   int get subtotalMinor =>
       lines.fold<int>(0, (sum, line) => sum + line.amountMinor);
   int get totalMinor => subtotalMinor - discountMinor + taxMinor;
-  int get balanceMinor => totalMinor - paidMinor;
 
-  Invoice copyWith({int? paidMinor, String? refundState}) {
+  /// What the patient actually owes after adjustments.
+  int get payableMinor => totalMinor + adjustmentMinor;
+  int get balanceMinor => payableMinor - paidMinor;
+
+  InvoiceRefund? get pendingRefund {
+    for (final refund in refunds) {
+      if (refund.isPending) return refund;
+    }
+    return null;
+  }
+
+  String? get effectiveRefundState =>
+      pendingRefund?.status ??
+      (refunds.isEmpty ? refundState : refunds.last.status);
+
+  /// Still refundable: net paid minus amounts already requested.
+  /// Mirrors the backend rule (gross - approved - pending).
+  int get refundableMinor {
+    final pending = refunds
+        .where((r) => r.isPending)
+        .fold<int>(0, (sum, r) => sum + r.amountMinor);
+    final value = paidMinor - pending;
+    return value < 0 ? 0 : value;
+  }
+
+  Invoice copyWith({
+    int? paidMinor,
+    String? refundState,
+    int? adjustmentMinor,
+    List<InvoiceAdjustment>? adjustments,
+    List<InvoiceRefund>? refunds,
+    String? status,
+  }) {
     return Invoice(
       id: id,
       number: number,
@@ -360,10 +465,13 @@ class Invoice {
       taxMinor: taxMinor,
       paidMinor: paidMinor ?? this.paidMinor,
       refundState: refundState ?? this.refundState,
-      status: status,
+      status: status ?? this.status,
       patientId: patientId,
       currency: currency,
       createdAt: createdAt,
+      adjustmentMinor: adjustmentMinor ?? this.adjustmentMinor,
+      adjustments: adjustments ?? this.adjustments,
+      refunds: refunds ?? this.refunds,
     );
   }
 }

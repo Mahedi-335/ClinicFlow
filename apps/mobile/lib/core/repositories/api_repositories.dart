@@ -185,7 +185,29 @@ Invoice invoiceFromJson(Map<String, dynamic> j) {
             : _i(line, ['unitPriceMinor']) * _i(line, ['quantity'], 1),
       ),
   ];
-  final refunds = asMapList(j['refunds']);
+  final refunds = [
+    for (final r in asMapList(j['refunds']))
+      InvoiceRefund(
+        id: _s(r, ['id']),
+        amountMinor: _i(r, ['amountMinor']),
+        reason: _s(r, ['reason']),
+        status: _s(r, ['status'], 'requested'),
+        method: _s(r, ['method'], 'cash'),
+        requestedByUserId: _s(r, ['requestedByUserId']),
+        decisionNote: r['decisionNote']?.toString(),
+        createdAt: DateTime.tryParse(_s(r, ['requestedAt', 'createdAt'])),
+      ),
+  ];
+  final adjustments = [
+    for (final a in asMapList(j['adjustments']))
+      InvoiceAdjustment(
+        id: _s(a, ['id']),
+        kind: _s(a, ['kind'], 'credit'),
+        amountMinor: _i(a, ['amountMinor']),
+        reason: _s(a, ['reason']),
+        createdAt: DateTime.tryParse(_s(a, ['createdAt'])),
+      ),
+  ];
   return Invoice(
     id: _s(j, ['id']),
     number: _s(j, ['invoiceNumber', 'number'], 'Draft invoice'),
@@ -194,12 +216,17 @@ Invoice invoiceFromJson(Map<String, dynamic> j) {
     discountMinor: _i(j, ['discountMinor']),
     taxMinor: _i(j, ['taxMinor']),
     paidMinor: _i(j, ['paidMinor']),
-    refundState:
-        refunds.isEmpty ? null : _s(refunds.last, ['status'], 'requested'),
+    refundState: refunds.isEmpty ? null : refunds.last.status,
     status: _s(j, ['status'], 'issued'),
     patientId: _s(j, ['patientId']),
     currency: _s(j, ['currency'], 'BDT'),
     createdAt: DateTime.tryParse(_s(j, ['createdAt', 'issuedAt'])),
+    // Server signed sum; fall back to summing the entries.
+    adjustmentMinor: j['adjustmentMinor'] is num
+        ? _i(j, ['adjustmentMinor'])
+        : adjustments.fold<int>(0, (sum, a) => sum + a.signedMinor),
+    adjustments: adjustments,
+    refunds: refunds,
   );
 }
 
@@ -950,12 +977,18 @@ class ApiRepositories {
     return entries;
   }
 
-  Future<Map<String, dynamic>> queueDisplay({String? facilityId}) async =>
+  /// Privacy-safe waiting-room payload (tokens only). The backend
+  /// filters by [practitionerId] when given.
+  Future<Map<String, dynamic>> queueDisplay({
+    String? facilityId,
+    String? practitionerId,
+  }) async =>
       asMap(
         await client.getJson(
           ApiPaths.queueDisplay,
           query: {
             if (facilityId != null) 'facilityId': facilityId,
+            if (practitionerId != null) 'practitionerId': practitionerId,
           },
         ),
       );
@@ -1231,15 +1264,53 @@ class ApiRepositories {
     );
   }
 
-  Future<Map<String, dynamic>> requestRefund(
+  /// Append-only adjustment: kind credit | write_off | debit.
+  /// Needs billing.create; the server recomputes the balance.
+  Future<Map<String, dynamic>> addInvoiceAdjustment(
     String invoiceId, {
+    required String kind,
     required int amountMinor,
     required String reason,
   }) async =>
       asMap(
         await client.postJson(
-          '${ApiPaths.invoices}/$invoiceId/refunds',
-          body: {'amountMinor': amountMinor, 'reason': reason},
+          '${ApiPaths.invoices}/$invoiceId/adjustments',
+          body: {'kind': kind, 'amountMinor': amountMinor, 'reason': reason},
+        ),
+      );
+
+  Future<Map<String, dynamic>> requestRefund(
+    String invoiceId, {
+    required int amountMinor,
+    required String reason,
+    String method = 'cash',
+  }) async {
+    final key = newIdempotencyKey('refund');
+    return asMap(
+      await client.postJson(
+        '${ApiPaths.invoices}/$invoiceId/refunds',
+        idempotencyKey: key,
+        body: {
+          'amountMinor': amountMinor,
+          'reason': reason,
+          'method': method,
+          'idempotencyKey': key,
+        },
+      ),
+    );
+  }
+
+  /// Refund decisions need refunds.approve and a different user
+  /// than the requester; the backend enforces both (403).
+  Future<Map<String, dynamic>> decideRefund(
+    String refundId, {
+    required bool approve,
+    String? note,
+  }) async =>
+      asMap(
+        await client.postJson(
+          '/billing/refunds/$refundId/${approve ? 'approve' : 'reject'}',
+          body: {if (note != null && note.isNotEmpty) 'note': note},
         ),
       );
 

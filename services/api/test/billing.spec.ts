@@ -348,11 +348,12 @@ describe("billing flow", () => {
       returnReference: "RF-1",
     } as never);
     const refundId = (requested.refund as Record<string, unknown>).id as string;
-    // Billing officer has no refunds.approve; owner approves.
+    // Billing officer has no refunds.approve; a clinic administrator
+    // (a different user) approves.
     await expect(s.billingService.approveRefund(billing(), refundId, {} as never)).rejects.toThrow(
       /missing permission/,
     );
-    const approved = await s.billingService.approveRefund(owner(), refundId, {} as never);
+    const approved = await s.billingService.approveRefund(admin(), refundId, {} as never);
     expect((approved.refund as Record<string, unknown>).status).toBe("approved");
     // Refund reopens the balance until a credit adjustment closes it.
     expect((approved.invoice as Record<string, unknown>).balanceDueMinor).toBe(90000);

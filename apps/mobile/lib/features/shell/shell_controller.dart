@@ -161,7 +161,8 @@ class ShellController extends GetxController {
           'diagnostics.result.authorize',
         ]))
           _diagnostics,
-        if (canAny(['billing.create', 'payments.record'])) _billing,
+        if (canAny(['billing.create', 'payments.record', 'refunds.approve']))
+          _billing,
         if (can('reports.read')) _reports,
       ];
       // Bottom bar stays readable: home + up to 3 work tabs + more.

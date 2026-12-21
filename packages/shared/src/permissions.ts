@@ -47,6 +47,27 @@ export const ROLES = [
 
 export type Role = (typeof ROLES)[number];
 
+/**
+ * Roles staff management may grant. `organization_owner` is created
+ * only by organization registration (never handed out by invite or
+ * role assignment, so a clinic administrator cannot mint an owner),
+ * and `patient` is not a staff role at all. Mirrors the mobile app's
+ * staffAssignableRoles list; the API enforces it again server-side.
+ */
+export const STAFF_ASSIGNABLE_ROLES = [
+  "clinic_administrator",
+  "medical_director",
+  "doctor",
+  "nurse",
+  "receptionist",
+  "billing_officer",
+  "diagnostic_technician",
+  "lab_reviewer",
+  "auditor",
+] as const;
+
+export type StaffAssignableRole = (typeof STAFF_ASSIGNABLE_ROLES)[number];
+
 /** Default permission set per role. Clinics may customise roles later;
  *  sensitive separations (e.g. receptionist vs clinical history) stay. */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -58,6 +79,9 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "patients.read",
     "appointments.manage",
     "queue.manage",
+    // Refund decisions sit with administration (and the owner):
+    // the billing officer requests, a different approver decides.
+    "refunds.approve",
     "reports.read",
     "exports.manage",
   ],

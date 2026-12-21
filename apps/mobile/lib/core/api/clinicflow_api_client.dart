@@ -75,6 +75,9 @@ abstract final class ApiPaths {
   static const billingServices = '/billing/services';
   static const invoices = '/billing/invoices';
   static const dashboard = '/dashboard';
+  static const audit = '/audit';
+  static const dataExports = '/data-exports';
+  static const reportExports = '/reports/exports';
   static const notifications = '/notifications';
   static const users = '/users';
   static const departments = '/departments';

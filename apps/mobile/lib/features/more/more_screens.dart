@@ -5,6 +5,11 @@ import '../../app/theme.dart';
 import '../../core/api/clinicflow_api_client.dart';
 import '../../core/repositories/api_repositories.dart'
     show AppNotification, dateTimeLabel;
+import '../../core/repositories/audit_repository.dart' show canOpenAuditLog;
+import '../../core/repositories/catalog_repository.dart' show canOpenCatalogs;
+import '../../core/repositories/export_repository.dart' show canOpenDataExport;
+import '../../core/repositories/practitioner_repository.dart'
+    show DemoPractitioners;
 import '../../core/repositories/repositories.dart' show DemoClinicData;
 import '../../core/session/clinic_data.dart';
 import '../../core/session/reminder_settings.dart';
@@ -16,11 +21,17 @@ import '../consultation/doctor_workspace.dart';
 import '../diagnostics/diagnostics_screen.dart';
 import '../queue/queue_screen.dart';
 import '../shell/shell_controller.dart';
+import 'audit_log_screen.dart';
+import 'catalogs_screen.dart';
+import 'data_export_screen.dart';
 import 'departments_rooms_screen.dart';
 import 'practitioners_screen.dart';
 import 'reports_screen.dart';
 import 'staff_screen.dart';
 
+export 'audit_log_screen.dart';
+export 'catalogs_screen.dart';
+export 'data_export_screen.dart';
 export 'departments_rooms_screen.dart';
 export 'reports_screen.dart';
 export 'staff_screen.dart';
@@ -127,6 +138,20 @@ class MoreScreen extends StatelessWidget {
           soft: ClinicColors.tealSoft,
           onTap: () => Get.to<void>(() => const PractitionersScreen()),
         ),
+      // Service + diagnostic catalogs live here only (one thing,
+      // one place). Live: shown when the role holds any catalog
+      // read permission; read-only/no-access states are inside.
+      // Demo: always shown so each role state can be judged.
+      if (!shell.isLive ||
+          canOpenCatalogs(shell.session?.user?.roles ?? const []))
+        (
+          icon: Icons.price_change_rounded,
+          title: 'catalogs'.tr,
+          subtitle: 'catalogs_sub'.tr,
+          accent: ClinicColors.green,
+          soft: ClinicColors.greenSoft,
+          onTap: () => Get.to<void>(() => const CatalogsScreen()),
+        ),
       // Departments & rooms live here only (one thing, one place).
       // Reads need only an active membership, so everyone sees the
       // structure; writes inside need facility.manage (read-only
@@ -139,6 +164,35 @@ class MoreScreen extends StatelessWidget {
         soft: ClinicColors.tealSoft,
         onTap: () => Get.to<void>(() => const DepartmentsRoomsScreen()),
       ),
+      // Audit log lives here only (one thing, one place).
+      // Live: audit.read at any scope (the screen scopes a
+      // facility grant to its facility); demo: always shown so
+      // each role state can be judged, like catalogs.
+      if (!shell.isLive ||
+          canOpenAuditLog(shell.session?.user?.roles ?? const []))
+        (
+          icon: Icons.fact_check_rounded,
+          title: 'audit_log'.tr,
+          subtitle: 'audit_log_sub'.tr,
+          accent: ClinicColors.violet,
+          soft: ClinicColors.violetSoft,
+          onTap: () => Get.to<void>(() => const AuditLogScreen()),
+        ),
+      // Data export lives here only (one thing, one place).
+      // Live: exports.manage at any scope (the screen requires
+      // the organization-wide grant the backend routes accept and
+      // explains a facility-scoped one); demo: always shown so
+      // each role state can be judged, like audit/catalogs.
+      if (!shell.isLive ||
+          canOpenDataExport(shell.session?.user?.roles ?? const []))
+        (
+          icon: Icons.download_rounded,
+          title: 'data_export'.tr,
+          subtitle: 'data_export_sub'.tr,
+          accent: ClinicColors.blue,
+          soft: ClinicColors.blueSoft,
+          onTap: () => Get.to<void>(() => const DataExportScreen()),
+        ),
     ];
     final account = <_MoreItem>[
       (
@@ -548,6 +602,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: Space.xl),
+        // Active-facility switcher lives here only (More > Settings,
+        // under the profile) — never on every tab. Other screens
+        // simply show the active facility's data.
+        const FacilitySwitcher(),
+        const SizedBox(height: Space.xl),
         SectionHeader(title: 'language_bangla'.tr),
         const SizedBox(height: Space.md),
         Obx(
@@ -672,6 +731,164 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Active-facility switcher — its one owner place is More >
+/// Settings under the profile. Live: only facilities the user's
+/// grants allow (org-wide grant = all, scoped grants = theirs);
+/// switching persists in secure storage and refreshes dashboard,
+/// queue and lists for the new facility. Demo: the two labelled
+/// demo facilities, memory only.
+class FacilitySwitcher extends StatefulWidget {
+  const FacilitySwitcher({super.key});
+
+  @override
+  State<FacilitySwitcher> createState() => _FacilitySwitcherState();
+}
+
+class _FacilitySwitcherState extends State<FacilitySwitcher> {
+  bool _busy = false;
+
+  Future<void> _switch(String facilityId) async {
+    if (_busy) return;
+    final data = Get.find<ClinicData>();
+    setState(() => _busy = true);
+    try {
+      final switched = await data.switchFacility(facilityId);
+      if (!mounted) return;
+      showClinicSnack(
+        switched
+            ? (data.isLive
+                ? 'facility_switched'.tr
+                : 'demo_facility_switched'.tr)
+            : 'facility_switch_refused'.tr,
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = Get.find<ClinicData>();
+    final live = data.isLive;
+    final facilities =
+        live ? data.session.allowedFacilities : DemoPractitioners.facilities;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          title: 'active_facility'.tr,
+          subtitle:
+              live ? 'active_facility_sub'.tr : 'demo_active_facility_sub'.tr,
+        ),
+        const SizedBox(height: Space.md),
+        PremiumCard(
+          padding: const EdgeInsets.symmetric(vertical: Space.sm),
+          child: facilities.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Space.lg,
+                    vertical: Space.md,
+                  ),
+                  child: Text(
+                    'no_facility_access'.tr,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                )
+              : Obx(() {
+                  final active = data.activeFacilityId.value ??
+                      data.session.facilityId ??
+                      facilities.first.id;
+                  return Column(
+                    children: [
+                      for (var i = 0; i < facilities.length; i++) ...[
+                        if (i > 0) const Divider(height: 1, indent: 52),
+                        _FacilityRow(
+                          name: facilities[i].name,
+                          selected: facilities[i].id == active,
+                          // One facility: plain checked row, no tap.
+                          onTap: facilities.length > 1 && !_busy
+                              ? () => _switch(facilities[i].id)
+                              : null,
+                        ),
+                      ],
+                    ],
+                  );
+                }),
+        ),
+      ],
+    );
+  }
+}
+
+class _FacilityRow extends StatelessWidget {
+  const _FacilityRow({
+    required this.name,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: onTap != null,
+      selected: selected,
+      label: name,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Space.lg,
+                vertical: Space.sm,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.circle_outlined,
+                    size: 22,
+                    color:
+                        selected ? ClinicColors.tealDark : ClinicColors.slate,
+                  ),
+                  const SizedBox(width: Space.md),
+                  const Icon(
+                    Icons.apartment_rounded,
+                    size: 20,
+                    color: ClinicColors.tealDark,
+                  ),
+                  const SizedBox(width: Space.sm),
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w600,
+                        color: ClinicColors.ink,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -8,8 +8,9 @@ import 'api_repositories.dart';
 /// Permission shape, mirrored by the UI:
 /// - Reads (`GET /practitioners`, `GET /practitioners/:id`) need
 ///   `patients.read` (facility context optional).
-/// - Create/update practitioner, assignment update/delete,
-///   availability update/delete, exceptions and capacity rules need
+/// - Create/update practitioner, credential add/edit/delete,
+///   assignment update/delete, availability update/delete,
+///   exceptions and capacity rules need
 ///   an org-wide `facility.manage` grant (the routes carry no
 ///   facility id, so a facility-scoped grant does not satisfy them).
 /// - Assignment add and availability add need `facility.manage`
@@ -33,7 +34,7 @@ extension PractitionerRepositories on ApiRepositories {
   }
 
   /// Detail with credentials/assignments/availability/exceptions/
-  /// capacityRules embedded (credentials are not shown in this UI).
+  /// capacityRules embedded.
   Future<Practitioner> practitionerDetail(String id) async =>
       practitionerFromJson(
         asMap(await client.getJson('${ApiPaths.practitioners}/$id')),
@@ -100,6 +101,68 @@ extension PractitionerRepositories on ApiRepositories {
       ),
     );
     return practitionerFromJson(json);
+  }
+
+  Future<PractitionerCredential> addPractitionerCredential(
+    String practitionerId, {
+    required String credentialType,
+    required String credentialNumber,
+    String? issuingAuthority,
+    String? issuedOn,
+    String? expiresOn,
+    bool verified = false,
+  }) async {
+    final json = asMap(
+      await client.postJson(
+        '${ApiPaths.practitioners}/$practitionerId/credentials',
+        body: _credentialBody(
+          credentialType: credentialType,
+          credentialNumber: credentialNumber,
+          issuingAuthority: issuingAuthority,
+          issuedOn: issuedOn,
+          expiresOn: expiresOn,
+          verified: verified,
+        ),
+      ),
+    );
+    return credentialFromJson(json);
+  }
+
+  /// Full-replace edit (PATCH .../credentials/:id); same body shape
+  /// as add, so cleared optional fields stay cleared.
+  Future<PractitionerCredential> updatePractitionerCredential(
+    String practitionerId,
+    String credentialId, {
+    required String credentialType,
+    required String credentialNumber,
+    String? issuingAuthority,
+    String? issuedOn,
+    String? expiresOn,
+    bool verified = false,
+  }) async {
+    final json = asMap(
+      await client.patchJson(
+        '${ApiPaths.practitioners}/$practitionerId/credentials/$credentialId',
+        body: _credentialBody(
+          credentialType: credentialType,
+          credentialNumber: credentialNumber,
+          issuingAuthority: issuingAuthority,
+          issuedOn: issuedOn,
+          expiresOn: expiresOn,
+          verified: verified,
+        ),
+      ),
+    );
+    return credentialFromJson(json);
+  }
+
+  Future<void> deletePractitionerCredential(
+    String practitionerId,
+    String credentialId,
+  ) async {
+    await client.deleteJson(
+      '${ApiPaths.practitioners}/$practitionerId/credentials/$credentialId',
+    );
   }
 
   Future<PractitionerAssignment> addPractitionerAssignment(
@@ -273,6 +336,23 @@ extension PractitionerRepositories on ApiRepositories {
   }
 }
 
+Map<String, dynamic> _credentialBody({
+  required String credentialType,
+  required String credentialNumber,
+  String? issuingAuthority,
+  String? issuedOn,
+  String? expiresOn,
+  required bool verified,
+}) =>
+    {
+      'credentialType': credentialType,
+      'credentialNumber': credentialNumber.trim(),
+      'issuingAuthority': _text(issuingAuthority),
+      'issuedOn': issuedOn,
+      'expiresOn': expiresOn,
+      'verified': verified,
+    };
+
 String? _text(String? value) {
   final trimmed = value?.trim();
   return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
@@ -301,6 +381,9 @@ Practitioner practitionerFromJson(Map<String, dynamic> j) => Practitioner(
       consultationFeeCurrency: _nullable(j, 'consultationFeeCurrency'),
       status: '${j['status'] ?? 'active'}',
       version: _nullableInt(j, 'version') ?? 1,
+      credentials: [
+        for (final c in asMapList(j['credentials'])) credentialFromJson(c),
+      ],
       assignments: [
         for (final a in asMapList(j['assignments'])) assignmentFromJson(a),
       ],
@@ -313,6 +396,17 @@ Practitioner practitionerFromJson(Map<String, dynamic> j) => Practitioner(
       capacityRules: [
         for (final r in asMapList(j['capacityRules'])) capacityRuleFromJson(r),
       ],
+    );
+
+PractitionerCredential credentialFromJson(Map<String, dynamic> j) =>
+    PractitionerCredential(
+      id: '${j['id'] ?? ''}',
+      credentialType: '${j['credentialType'] ?? 'other'}',
+      credentialNumber: '${j['credentialNumber'] ?? ''}',
+      issuingAuthority: _nullable(j, 'issuingAuthority'),
+      issuedOn: _nullable(j, 'issuedOn'),
+      expiresOn: _nullable(j, 'expiresOn'),
+      verified: j['verified'] == true,
     );
 
 PractitionerAssignment assignmentFromJson(Map<String, dynamic> j) =>
@@ -427,6 +521,25 @@ class DemoPractitioners {
       email: 'farhana@demo.clinic',
       consultationFeeMinor: 80000,
       consultationFeeCurrency: 'BDT',
+      credentials: [
+        PractitionerCredential(
+          id: 'demo-cred-1',
+          credentialType: 'medical_registration',
+          credentialNumber: 'BMDC-48213',
+          issuingAuthority: 'BMDC',
+          issuedOn: '2018-03-12',
+          expiresOn: '2028-03-11',
+          verified: true,
+        ),
+        PractitionerCredential(
+          id: 'demo-cred-2',
+          credentialType: 'specialist',
+          credentialNumber: 'FCPS-MED-2291',
+          issuingAuthority: 'BCPS',
+          issuedOn: '2022-07-01',
+          verified: true,
+        ),
+      ],
       assignments: [
         PractitionerAssignment(
           id: 'demo-asg-1',
@@ -497,6 +610,17 @@ class DemoPractitioners {
       phone: '01812-000222',
       consultationFeeMinor: 60000,
       consultationFeeCurrency: 'BDT',
+      credentials: [
+        PractitionerCredential(
+          id: 'demo-cred-3',
+          credentialType: 'medical_registration',
+          credentialNumber: 'BMDC-51987',
+          issuingAuthority: 'BMDC',
+          issuedOn: '2020-02-10',
+          expiresOn: '2027-02-09',
+          verified: true,
+        ),
+      ],
       assignments: [
         PractitionerAssignment(
           id: 'demo-asg-2',
@@ -620,6 +744,7 @@ class DemoPractitioners {
       consultationFeeCurrency: consultationFeeMinor == null ? null : 'BDT',
       status: status ?? current.status,
       version: current.version + 1,
+      credentials: current.credentials,
       assignments: current.assignments,
       availability: current.availability,
       exceptions: current.exceptions,
@@ -627,6 +752,79 @@ class DemoPractitioners {
     );
     _replace(next);
     return next;
+  }
+
+  void addCredential(
+    String practitionerId, {
+    required String credentialType,
+    required String credentialNumber,
+    String? issuingAuthority,
+    String? issuedOn,
+    String? expiresOn,
+    bool verified = false,
+  }) {
+    final current = detail(practitionerId);
+    if (current == null) return;
+    _replace(
+      current.copyWith(
+        credentials: [
+          ...current.credentials,
+          PractitionerCredential(
+            id: _newId('cred'),
+            credentialType: credentialType,
+            credentialNumber: credentialNumber.trim(),
+            issuingAuthority: _text(issuingAuthority),
+            issuedOn: issuedOn,
+            expiresOn: expiresOn,
+            verified: verified,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void updateCredential(
+    String practitionerId,
+    String credentialId, {
+    required String credentialType,
+    required String credentialNumber,
+    String? issuingAuthority,
+    String? issuedOn,
+    String? expiresOn,
+    bool verified = false,
+  }) {
+    final current = detail(practitionerId);
+    if (current == null) return;
+    _replace(
+      current.copyWith(
+        credentials: [
+          for (final c in current.credentials)
+            if (c.id == credentialId)
+              PractitionerCredential(
+                id: c.id,
+                credentialType: credentialType,
+                credentialNumber: credentialNumber.trim(),
+                issuingAuthority: _text(issuingAuthority),
+                issuedOn: issuedOn,
+                expiresOn: expiresOn,
+                verified: verified,
+              )
+            else
+              c,
+        ],
+      ),
+    );
+  }
+
+  void deleteCredential(String practitionerId, String credentialId) {
+    final current = detail(practitionerId);
+    if (current == null) return;
+    _replace(
+      current.copyWith(
+        credentials:
+            current.credentials.where((c) => c.id != credentialId).toList(),
+      ),
+    );
   }
 
   void addAssignment(

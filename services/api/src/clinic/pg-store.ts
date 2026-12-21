@@ -1417,7 +1417,11 @@ export class PgClinicStore implements ClinicStore {
        ORDER BY created_at`,
       [organizationId, practitionerId],
     );
-    return rows.map((row) => ({
+    return rows.map((row) => this.mapCredential(row));
+  }
+
+  private mapCredential(row: Row): CredentialRecord {
+    return {
       id: str(row, "id"),
       organizationId: str(row, "organization_id"),
       practitionerId: str(row, "practitioner_id"),
@@ -1427,7 +1431,42 @@ export class PgClinicStore implements ClinicStore {
       issuedOn: dateStr(row, "issued_on"),
       expiresOn: dateStr(row, "expires_on"),
       verified: Boolean(row["verified"]),
-    }));
+    };
+  }
+
+  async updateCredential(
+    organizationId: string,
+    practitionerId: string,
+    credentialId: string,
+    patch: Omit<CredentialRecord, "id" | "organizationId" | "practitionerId">,
+  ): Promise<CredentialRecord | null> {
+    try {
+      const row = await this.one(
+        `UPDATE practitioner_credentials
+            SET credential_type = $4, credential_number = $5,
+                issuing_authority = $6, issued_on = $7, expires_on = $8,
+                verified = $9, updated_at = now()
+          WHERE organization_id = $1 AND practitioner_id = $2 AND id = $3
+            AND deleted_at IS NULL RETURNING *`,
+        [
+          organizationId,
+          practitionerId,
+          credentialId,
+          patch.credentialType,
+          patch.credentialNumber,
+          patch.issuingAuthority,
+          patch.issuedOn,
+          patch.expiresOn,
+          patch.verified,
+        ],
+      );
+      return row ? this.mapCredential(row) : null;
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ClinicStoreConflict("credential already recorded for this practitioner");
+      }
+      throw error;
+    }
   }
 
   async deleteCredential(

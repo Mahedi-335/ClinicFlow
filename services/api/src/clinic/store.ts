@@ -819,6 +819,12 @@ export interface ClinicStore {
 
   createCredential(credential: CredentialRecord): Promise<void>;
   listCredentials(organizationId: string, practitionerId: string): Promise<CredentialRecord[]>;
+  updateCredential(
+    organizationId: string,
+    practitionerId: string,
+    credentialId: string,
+    patch: Omit<CredentialRecord, "id" | "organizationId" | "practitionerId">,
+  ): Promise<CredentialRecord | null>;
   deleteCredential(
     organizationId: string,
     practitionerId: string,

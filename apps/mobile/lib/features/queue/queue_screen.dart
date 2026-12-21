@@ -4,7 +4,10 @@ import 'package:get/get.dart';
 import '../../app/theme.dart';
 import '../../core/models/models.dart';
 import '../../core/api/clinicflow_api_client.dart';
+import '../../core/repositories/practitioner_repository.dart'
+    show DemoPractitioners;
 import '../../core/repositories/repositories.dart';
+import '../../core/session/display_settings.dart';
 import '../../core/session/clinic_data.dart';
 import '../../core/widgets/widgets.dart';
 import '../shell/shell_controller.dart';
@@ -151,9 +154,6 @@ class _QueueScreenState extends State<QueueScreen> {
       children: [
         SlimTitle(
           title: 'queue'.tr,
-          actionIcon: Icons.tv_rounded,
-          actionTooltip: 'waiting_display'.tr,
-          onAction: () => Get.to<void>(() => const WaitingDisplayScreen()),
           subtitle: Get.find<ClinicData>().isLive
               ? 'Live queue · sync ${Get.find<ClinicData>().queueConnection.value.name}'
               : 'Dr. Farhana Rahman · Room 3 · demo queue',
@@ -193,33 +193,7 @@ class _QueueScreenState extends State<QueueScreen> {
             ),
             const SizedBox(height: Space.md),
           ],
-        const SizedBox(height: Space.sm),
-        SizedBox(
-          height: 56,
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: ClinicColors.navy,
-              side: const BorderSide(color: ClinicColors.cardBorder),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(Radii.inner),
-              ),
-              textStyle: const TextStyle(
-                fontFamily: 'Roboto',
-                fontFamilyFallback: ['Noto Sans Bengali', 'sans-serif'],
-                fontSize: 14.5,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            onPressed: () => Get.to<void>(() => const WaitingDisplayScreen()),
-            icon: const Icon(Icons.tv_rounded, size: 21),
-            label: const Text(
-              'Open waiting-room display',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
+        const WaitingDisplaySettingsCard(),
       ],
     );
   }
@@ -800,37 +774,270 @@ class _QuietAction extends StatelessWidget {
   }
 }
 
-/// Privacy-safe display: token, doctor and room only. Patient names,
-/// phone numbers and clinical data never appear here.
-class WaitingDisplayScreen extends StatelessWidget {
-  const WaitingDisplayScreen({super.key});
+/// Waiting-display settings: the one owner place for choosing
+/// which branch and doctor the public screen shows (Queue screen).
+/// The display itself only renders the saved choice; More links
+/// straight to it without a second copy of these settings.
+class WaitingDisplaySettingsCard extends StatelessWidget {
+  const WaitingDisplaySettingsCard({super.key});
 
   @override
   Widget build(BuildContext context) {
     final data = Get.find<ClinicData>();
-    if (data.isLive) {
-      return Obx(
-        () => _display(
-          context,
-          data.queue.where((e) => e.status != QueueStatus.completed).toList(),
-        ),
+    return Obx(() {
+      final facilities =
+          data.isLive ? data.session.facilities : DemoPractitioners.facilities;
+      final selectedFacilityId = data.displayFacilityId.value ??
+          data.facilityId ??
+          (facilities.isEmpty ? null : facilities.first.id);
+      final doctors = _doctorOptions(data, selectedFacilityId);
+      final selectedDoctorId = doctors.any(
+        (d) => d.$1 == data.displayPractitionerId.value,
+      )
+          ? data.displayPractitionerId.value
+          : null;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            title: 'display_settings'.tr,
+            subtitle: data.isLive
+                ? 'display_settings_sub'.tr
+                : 'demo_display_settings_sub'.tr,
+          ),
+          const SizedBox(height: Space.md),
+          PremiumCard(
+            padding: const EdgeInsets.all(Space.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  key: ValueKey('display-facility-$selectedFacilityId'),
+                  initialValue: selectedFacilityId,
+                  decoration: InputDecoration(
+                    labelText: 'display_facility'.tr,
+                    prefixIcon: const Icon(Icons.apartment_rounded),
+                  ),
+                  items: [
+                    for (final facility in facilities)
+                      DropdownMenuItem(
+                        value: facility.id,
+                        child: Text(
+                          facility.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    // Doctor list is per branch: reset the doctor.
+                    await data.selectDisplay(
+                      facilityId: value,
+                      practitionerId: null,
+                    );
+                    showClinicSnack(
+                      data.isLive
+                          ? 'display_saved'.tr
+                          : 'demo_display_saved'.tr,
+                    );
+                  },
+                ),
+                const SizedBox(height: Space.md),
+                DropdownButtonFormField<String?>(
+                  isExpanded: true,
+                  key: ValueKey(
+                    'display-doctor-$selectedFacilityId-$selectedDoctorId',
+                  ),
+                  initialValue: selectedDoctorId,
+                  decoration: InputDecoration(
+                    labelText: 'display_doctor'.tr,
+                    prefixIcon: const Icon(Icons.medical_services_rounded),
+                  ),
+                  items: [
+                    DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('all_doctors'.tr),
+                    ),
+                    for (final doctor in doctors)
+                      DropdownMenuItem<String?>(
+                        value: doctor.$1,
+                        child: Text(
+                          doctor.$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) async {
+                    await data.selectDisplay(
+                      facilityId: selectedFacilityId,
+                      practitionerId: value,
+                    );
+                    showClinicSnack(
+                      data.isLive
+                          ? 'display_saved'.tr
+                          : 'demo_display_saved'.tr,
+                    );
+                  },
+                ),
+                const SizedBox(height: Space.md),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.lock_rounded,
+                      size: 16,
+                      color: ClinicColors.slate,
+                    ),
+                    const SizedBox(width: Space.sm),
+                    Expanded(
+                      child: Text(
+                        'display_privacy_note'.tr,
+                        style: const TextStyle(
+                          color: ClinicColors.slate,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Space.lg),
+                PrimaryButton(
+                  label: 'open_waiting_display'.tr,
+                  icon: Icons.tv_rounded,
+                  onPressed: () =>
+                      Get.to<void>(() => const WaitingDisplayScreen()),
+                ),
+              ],
+            ),
+          ),
+        ],
       );
-    }
-    return _display(
-      context,
-      DemoClinicData.instance
-          .entries()
-          .where((e) => e.status != QueueStatus.completed)
-          .toList(),
-    );
+    });
   }
 
-  Widget _display(BuildContext context, List<QueueEntry> entries) {
-    final serving = entries.where((e) => e.status == QueueStatus.serving);
-    final called = entries.where((e) => e.status == QueueStatus.called);
-    final waiting = entries.where(
-      (e) => e.status == QueueStatus.waiting || e.status == QueueStatus.skipped,
+  List<(String, String)> _doctorOptions(
+    ClinicData data,
+    String? facilityId,
+  ) {
+    if (data.isLive) {
+      return [for (final p in data.practitioners) (p.id, p.name)];
+    }
+    return [
+      for (final p in DemoPractitioners.instance.list(''))
+        if (facilityId == null ||
+            p.assignments.any((a) => a.facilityId == facilityId))
+          (p.id, p.fullName),
+    ];
+  }
+}
+
+/// Privacy-safe display: token, doctor and room only, for the
+/// branch/doctor chosen in the Queue settings card. Patient names,
+/// phone numbers and clinical data never appear here. Live mode
+/// renders the backend display payload (tokens only), refreshed
+/// when the queue socket reports a change.
+class WaitingDisplayScreen extends StatefulWidget {
+  const WaitingDisplayScreen({super.key});
+
+  @override
+  State<WaitingDisplayScreen> createState() => _WaitingDisplayScreenState();
+}
+
+class _WaitingDisplayScreenState extends State<WaitingDisplayScreen> {
+  List<DisplayQueueView>? _liveViews;
+  String? _error;
+  bool _loading = false;
+  Worker? _queueWorker;
+
+  ClinicData get _data => Get.find<ClinicData>();
+
+  String? get _facilityId => _data.displayFacilityId.value ?? _data.facilityId;
+
+  String get _facilityName {
+    final facilities =
+        _data.isLive ? _data.session.facilities : DemoPractitioners.facilities;
+    for (final facility in facilities) {
+      if (facility.id == _facilityId) return facility.name;
+    }
+    return '';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_data.isLive) {
+      _loadLive();
+      // Socket-driven queue refreshes also refresh this screen.
+      _queueWorker = ever(_data.queue, (_) => _loadLive());
+    }
+  }
+
+  @override
+  void dispose() {
+    _queueWorker?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadLive() async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      final payload = await _data.repositories.queueDisplay(
+        facilityId: _facilityId,
+        practitionerId: _data.displayPractitionerId.value,
+      );
+      if (mounted) {
+        setState(() {
+          _liveViews = displayViewsFromPayload(payload);
+          _error = null;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      _loading = false;
+    }
+  }
+
+  List<DisplayQueueView> get _demoViews {
+    // Demo queue entries belong to the main chamber only.
+    if (_facilityId != null && _facilityId != 'demo-fac-main') {
+      return const [];
+    }
+    final doctorId = _data.displayPractitionerId.value;
+    if (doctorId == null) {
+      return demoDisplayViews(DemoClinicData.instance.entries());
+    }
+    // Demo queue uses the short doctor name; map the practitioner.
+    final queueName = doctorId == 'demo-prac-1'
+        ? DemoClinicData.doctorName
+        : DemoPractitioners.instance
+            .list('')
+            .where((p) => p.id == doctorId)
+            .map((p) => p.fullName)
+            .firstOrNull;
+    final views = demoDisplayViews(
+      DemoClinicData.instance.entries(),
+      practitionerName: queueName,
     );
+    if (views.isNotEmpty) return views;
+    return [
+      DisplayQueueView(
+        practitionerName: queueName ?? '',
+        roomName: '',
+        nowServing: null,
+        called: const [],
+        waiting: const [],
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final views = _data.isLive ? (_liveViews ?? const []) : _demoViews;
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(gradient: heroGradient),
@@ -845,146 +1052,70 @@ class WaitingDisplayScreen extends StatelessWidget {
                     children: [
                       const BrandMark(size: 48),
                       const SizedBox(width: Space.md),
-                      const Expanded(
-                        child: Text(
-                          'ClinicFlow',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
-                          ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'ClinicFlow',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            if (_facilityName.isNotEmpty)
+                              Text(
+                                _facilityName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.28),
-                          ),
+                      if (_data.isLive) ...[
+                        _DisplayIconButton(
+                          tooltip: 'Refresh',
+                          icon: Icons.refresh_rounded,
+                          onPressed: _loadLive,
                         ),
-                        child: IconButton(
-                          tooltip: 'Close display',
-                          constraints: const BoxConstraints(
-                            minWidth: 52,
-                            minHeight: 52,
-                          ),
-                          onPressed: () => Get.back<void>(),
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
+                        const SizedBox(width: Space.sm),
+                      ],
+                      _DisplayIconButton(
+                        tooltip: 'Close display',
+                        icon: Icons.close_rounded,
+                        onPressed: () => Get.back<void>(),
                       ),
                     ],
                   ),
                   const SizedBox(height: Space.xxl),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 9,
-                        height: 9,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: ClinicColors.mint,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'NOW SERVING',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 2.4,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
+                  if (_data.isLive && _liveViews == null && _error == null)
+                    const Center(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    )
+                  else if (_error != null)
+                    _DisplayMessage(
+                      text: _error!,
+                      actionLabel: 'retry'.tr,
+                      onAction: _loadLive,
+                    )
+                  else if (views.isEmpty)
+                    _DisplayMessage(text: 'please_wait'.tr)
+                  else if (views.length == 1)
+                    _SingleDoctorDisplay(view: views.first)
+                  else
+                    for (final view in views) ...[
+                      _DoctorDisplayPanel(view: view),
+                      const SizedBox(height: Space.md),
                     ],
-                  ),
-                  const SizedBox(height: Space.lg),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: Space.xxl,
-                      horizontal: Space.lg,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Colors.white.withValues(alpha: 0.18),
-                          Colors.white.withValues(alpha: 0.05),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(38),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.34),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ClinicColors.mint.withValues(alpha: 0.24),
-                          blurRadius: 48,
-                          offset: const Offset(0, 20),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        _PulseRings(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              serving.isEmpty ? '—' : serving.first.token,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 92,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -2,
-                                height: 1,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: Space.lg),
-                        Text(
-                          serving.isEmpty
-                              ? 'Please wait — you will be called soon'
-                              : '${serving.first.practitionerName} · ${serving.first.room}',
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.90),
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            height: 1.35,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: Space.xl),
-                  if (called.isNotEmpty) ...[
-                    _DisplayPanel(
-                      label: 'called'.tr,
-                      hint: 'Please come to the room now',
-                      tokens: called.map((e) => e.token).toList(),
-                      highlight: true,
-                    ),
-                    const SizedBox(height: Space.md),
-                  ],
-                  _DisplayPanel(
-                    label: 'waiting'.tr,
-                    hint: 'Your token will move up here',
-                    tokens: waiting.map((e) => e.token).toList(),
-                  ),
                   const SizedBox(height: Space.xl),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -1009,7 +1140,7 @@ class WaitingDisplayScreen extends StatelessWidget {
                         const SizedBox(width: 7),
                         Flexible(
                           child: Text(
-                            'Token numbers only — patient names are never shown here.',
+                            'display_privacy_note'.tr,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.82),
@@ -1027,6 +1158,281 @@ class WaitingDisplayScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DisplayIconButton extends StatelessWidget {
+  const _DisplayIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+      ),
+      child: IconButton(
+        tooltip: tooltip,
+        constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
+        onPressed: onPressed,
+        icon: Icon(icon, color: Colors.white),
+      ),
+    );
+  }
+}
+
+class _DisplayMessage extends StatelessWidget {
+  const _DisplayMessage({required this.text, this.actionLabel, this.onAction});
+
+  final String text;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.9),
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            height: 1.4,
+          ),
+        ),
+        if (actionLabel != null && onAction != null) ...[
+          const SizedBox(height: Space.lg),
+          OutlinedButton(
+            onPressed: onAction,
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+            child: Text(actionLabel!),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One doctor: big serving token, then called and waiting panels.
+class _SingleDoctorDisplay extends StatelessWidget {
+  const _SingleDoctorDisplay({required this.view});
+
+  final DisplayQueueView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final doctorLine = [
+      if (view.practitionerName.isNotEmpty) view.practitionerName,
+      if (view.roomName.isNotEmpty) view.roomName,
+    ].join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 9,
+              height: 9,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: ClinicColors.mint,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                'now_serving_label'.tr,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 2.4,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: Space.lg),
+        Container(
+          padding: const EdgeInsets.symmetric(
+            vertical: Space.xxl,
+            horizontal: Space.lg,
+          ),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(alpha: 0.18),
+                Colors.white.withValues(alpha: 0.05),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(38),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.34)),
+            boxShadow: [
+              BoxShadow(
+                color: ClinicColors.mint.withValues(alpha: 0.24),
+                blurRadius: 48,
+                offset: const Offset(0, 20),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              _PulseRings(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    view.nowServing ?? '—',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 92,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -2,
+                      height: 1,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: Space.lg),
+              Text(
+                view.nowServing == null
+                    ? 'please_wait'.tr
+                    : (doctorLine.isEmpty ? 'please_wait'.tr : doctorLine),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.90),
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Space.xl),
+        if (view.called.isNotEmpty) ...[
+          _DisplayPanel(
+            label: 'called'.tr,
+            hint: 'come_to_room'.tr,
+            tokens: view.called,
+            highlight: true,
+          ),
+          const SizedBox(height: Space.md),
+        ],
+        _DisplayPanel(
+          label: 'waiting'.tr,
+          hint: 'token_moves_up'.tr,
+          tokens: view.waiting,
+        ),
+      ],
+    );
+  }
+}
+
+/// All-doctors mode: one compact panel per doctor queue.
+class _DoctorDisplayPanel extends StatelessWidget {
+  const _DoctorDisplayPanel({required this.view});
+
+  final DisplayQueueView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final doctorLine = [
+      if (view.practitionerName.isNotEmpty) view.practitionerName,
+      if (view.roomName.isNotEmpty) view.roomName,
+    ].join(' · ');
+    return Container(
+      padding: const EdgeInsets.all(Space.lg),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            doctorLine.isEmpty ? 'queue'.tr : doctorLine,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: Space.md),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'now_serving_label'.tr,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.75),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.6,
+                      ),
+                    ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        view.nowServing ?? '—',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 44,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (view.called.isNotEmpty)
+                Flexible(
+                  child: Text(
+                    '${'called'.tr}: ${view.called.join(', ')}',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: ClinicColors.gold,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: Space.md),
+          _DisplayPanel(
+            label: 'waiting'.tr,
+            hint: 'token_moves_up'.tr,
+            tokens: view.waiting,
+          ),
+        ],
       ),
     );
   }
