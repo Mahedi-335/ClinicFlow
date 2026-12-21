@@ -44,7 +44,7 @@ class RoleShell extends GetView<ShellController> {
         backgroundColor: ClinicColors.surface,
         body: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.only(bottom: 110),
+            padding: const EdgeInsets.only(bottom: 24),
             children: [
               // One slim demo label on every tab; exit lives only in
               // More > Settings.
@@ -155,7 +155,7 @@ class RoleShell extends GetView<ShellController> {
             ],
           ),
         ),
-        bottomNavigationBar: _FloatingNav(
+        bottomNavigationBar: _BottomNav(
           destinations: destinations,
           index: index,
           onSelect: controller.selectTab,
@@ -165,10 +165,11 @@ class RoleShell extends GetView<ShellController> {
   }
 }
 
-/// Floating ink-navy pill navigation with luminous active indicator —
-/// designed, never the default Material bar.
-class _FloatingNav extends StatelessWidget {
-  const _FloatingNav({
+/// Clean light bottom bar, like real clinic/health apps: white surface,
+/// hairline top border, equal tabs, teal active with a soft pill behind
+/// the icon, slate inactive. No dark blob, no floating clutter.
+class _BottomNav extends StatelessWidget {
+  const _BottomNav({
     required this.destinations,
     required this.index,
     required this.onSelect,
@@ -180,92 +181,101 @@ class _FloatingNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          gradient: heroGradient,
-          borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-          boxShadow: [
-            BoxShadow(
-              color: ClinicColors.navy.withValues(alpha: 0.38),
-              blurRadius: 30,
-              offset: const Offset(0, 14),
-            ),
-          ],
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(
+          top: BorderSide(color: ClinicColors.cardBorder),
         ),
-        child: Row(
-          children: [
-            for (var i = 0; i < destinations.length; i++)
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: i == index,
-                  label: destinations[i].label,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(22),
-                    onTap: () => onSelect(i),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 260),
-                      curve: Curves.easeOutCubic,
-                      constraints: const BoxConstraints(minHeight: 54),
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      decoration: BoxDecoration(
-                        gradient: i == index ? tealGradient : null,
-                        borderRadius: BorderRadius.circular(22),
-                        boxShadow: i == index
-                            ? [
-                                BoxShadow(
-                                  color: ClinicColors.mint.withValues(
-                                    alpha: 0.45,
-                                  ),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 5),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            i == index
-                                ? destinations[i].selectedIcon
-                                : destinations[i].icon,
-                            size: 23,
-                            color: i == index
-                                ? Colors.white
-                                : Colors.white.withValues(alpha: 0.62),
-                          ),
-                          const SizedBox(height: 3),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              destinations[i].label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: i == index
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
+        boxShadow: [
+          BoxShadow(
+            color: ClinicColors.navy.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: Row(
+            children: [
+              for (var i = 0; i < destinations.length; i++)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: i == index,
+                    label: destinations[i].label,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      splashColor: ClinicColors.tealSoft,
+                      highlightColor: Colors.transparent,
+                      onTap: () => onSelect(i),
+                      child: SizedBox(
+                        height: 60,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              width: 56,
+                              height: 30,
+                              decoration: BoxDecoration(
                                 color: i == index
-                                    ? Colors.white
-                                    : Colors.white.withValues(alpha: 0.62),
+                                    ? ClinicColors.tealSoft
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(
+                                  Radii.pill,
+                                ),
+                              ),
+                              child: AnimatedScale(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                scale: i == index ? 1.08 : 1,
+                                child: Icon(
+                                  i == index
+                                      ? destinations[i].selectedIcon
+                                      : destinations[i].icon,
+                                  size: 24,
+                                  color: i == index
+                                      ? ClinicColors.tealDark
+                                      : ClinicColors.slate,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 4),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 2),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  destinations[i].label,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    height: 1.1,
+                                    fontWeight: i == index
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: i == index
+                                        ? ClinicColors.tealDark
+                                        : ClinicColors.slate,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

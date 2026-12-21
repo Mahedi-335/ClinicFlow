@@ -211,7 +211,7 @@ ThemeData clinicFlowTheme() {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.white,
       elevation: 0,
-      height: 72,
+      height: 68,
       shadowColor: ClinicColors.navy.withValues(alpha: 0.12),
       surfaceTintColor: Colors.transparent,
       indicatorColor: ClinicColors.tealSoft,
@@ -222,7 +222,7 @@ ThemeData clinicFlowTheme() {
               ? FontWeight.w800
               : FontWeight.w500,
           color: states.contains(WidgetState.selected)
-              ? ClinicColors.navy
+              ? ClinicColors.tealDark
               : ClinicColors.slate,
         ),
       ),
